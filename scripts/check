@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# The one gate: docs validation (OKF v0.3) + fmt + clippy + tests.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+command -v uv >/dev/null || { echo "missing: uv (https://docs.astral.sh/uv), needed to validate docs/" >&2; exit 1; }
+uv run --script scripts/okf_validate.py docs --strict
+cargo fmt --all --check
+cargo clippy --locked --workspace --all-targets
+cargo test --locked --workspace --all-targets

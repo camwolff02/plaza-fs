@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Kanban view over tk. Columns: Backlog (open), In progress, Review (in_progress + `review` tag),
+# Done. `tk blocked` lists open work whose dependencies are unresolved.
+set -euo pipefail
+tk="$(dirname "$0")/tk"
+section() { printf '\n== %s ==\n' "$1"; shift; "$@" || true; }
+section "Backlog (open)" "$tk" ls --status=open
+section "In progress" "$tk" ls --status=in_progress
+section "In review (tag: review)" "$tk" ls --status=in_progress -T review
+section "Blocked" "$tk" blocked
+section "Done (last 10)" "$tk" closed --limit=10

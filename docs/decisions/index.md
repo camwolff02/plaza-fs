@@ -1,0 +1,12 @@
+# Decisions
+
+Design and process decisions that still constrain the work, one concept each.
+
+* [ADR-0001](adr-0001-okf-v03-bundle.md) - Docs: an OKF v0.3 bundle with per-claim
+  citations and honest trust tiers
+* [ADR-0002](adr-0002-research-before-design.md) - Process: research phase first; design
+  starts only after the research tickets are closed
+* [ADR-0003](adr-0003-multi-harness-infrastructure.md) - Infra: one set of skills,
+  tickets, and a gate shared by every harness and human
+* [ADR-0004](adr-0004-codex-privacy-boundary.md) - Privacy: the `codex` CLI is reserved
+  for public, non-sensitive work

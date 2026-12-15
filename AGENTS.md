@@ -1,0 +1,60 @@
+# Plaza FS: start here
+
+Plaza FS is a decentralized, self-hosted file storage and sync system: Syncthing-inspired
+device-to-device sync, with a Google-Drive-like experience (folder trees, versions, sharing).
+Platform tiers: Linux first-class, macOS and Android second, Windows and iOS third. Rust core,
+written for any agent or harness: opencode, codex, claude, or a human with a text editor.
+
+Read this file first. It is the canonical agent guide; `CLAUDE.md` only points back to it.
+
+## Where things live
+
+| You need | Go to |
+|---|---|
+| What is being worked on, what is next, what is done | tickets: `scripts/board`, `scripts/tk ready`, `scripts/tk show <id>` |
+| How to build, run and try it | [README.md](README.md) |
+| Docs index (an OKF v0.3 bundle) | [docs/index.md](docs/index.md) |
+| Requirements (IEEE 830 structure) | [docs/requirements/srs.md](docs/requirements/srs.md) |
+| Design decisions (ADRs) | [docs/decisions/index.md](docs/decisions/index.md) |
+| Research plan and findings (grounded-research outputs) | [docs/research/plan.md](docs/research/plan.md) |
+| How to write and maintain docs (OKF v0.3) | [docs/okf-conventions.md](docs/okf-conventions.md) |
+| Ticket conventions | [docs/tickets.md](docs/tickets.md) |
+| Repeat actions as step lists | `skills/*/SKILL.md` (plain markdown; follow them by hand if your tool has no skill support) |
+
+Split of duties: **tickets hold work** (planned, in progress, done). **Docs hold durable
+facts** (what is known, what is decided, and why). Neither repeats the other.
+
+## Rules
+
+- The gate is `scripts/check` (OKF validation + fmt + clippy + tests). Run it before saying
+  anything is done and report its output; say which steps could not run and why.
+- On every request, before editing: search the tickets (`scripts/tk ls | grep -i <word>`,
+  `scripts/board`) and name the ones that cover the work in your reply. Work no ticket covers
+  gets a new ticket first (one per change, `scripts/tk create`); a request spanning several
+  changes gets several tickets. Never do untracked work.
+- One ticket per change. An adjacent defect becomes a ticket and a `TODO(pf-xxxx)` comment,
+  never a drive-by fix.
+- Start a ticket before editing, close it in the commit that finishes the work.
+- Lints are strict: no `unwrap`/`expect`, indexing, `as` casts or unchecked arithmetic outside
+  tests.
+- A change to commands, prerequisites, architecture or behaviour updates the doc that states
+  it in the same change (skill: `update-docs`). `docs/` is an OKF v0.3 bundle: new and edited
+  concepts need full frontmatter, sources and footnotes, and `scripts/check` must pass.
+- Research findings go through the `grounded-research` skill: knowledge base first, web when
+  uncached, findings recorded as cited concepts. Never record an unsourced claim as fact.
+- No em dashes in code, comments or docs; use a plain ` - ` or split the sentence.
+- Privacy hard rule: the `codex` CLI routes prompts and files to OpenAI models. Never send
+  personal data, credentials, or sensitive project context through it. Do sensitive research
+  in-session with local tools; use codex only for public, non-sensitive work.
+- After your work is done, commit it. Push only if a remote is configured; verify the push
+  landed (local HEAD = `origin/main`). Never leave work uncommitted.
+
+## What is next
+
+**Top priority: research phase (epic pf-vru5). Check progress with
+`scripts/tk dep tree pf-vru5`; design work starts only after the research tickets
+are closed. Do not start design ahead of it.**
+
+Run `scripts/board` for the full picture and `scripts/tk ready` for unblocked work. Lower
+priority number means more urgent. Tickets tagged `idea` are unscheduled; do not start one
+without being asked.
