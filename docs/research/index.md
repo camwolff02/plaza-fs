@@ -20,3 +20,5 @@ Findings from the research phase (epic `pf-vru5`), one cited concept per topic.
   and rebuildable scan state.
 * [Performance and delta transfer](performance-delta-transfer.md) - block reuse, rolling
   deltas, bounded compression, and sparse-file restoration.
+* [Iroh Internet connectivity](iroh-internet-connectivity.md) - key-addressed QUIC, direct
+  NAT traversal, relay fallback, and its infrastructure trust boundary.

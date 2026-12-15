@@ -2,7 +2,7 @@
 okf_version: "0.3"
 title: "Plaza FS knowledge bundle"
 description: "Durable knowledge for the Plaza FS project: requirements, decisions, research findings, and the conventions that keep this bundle trustworthy."
-x-plaza-fs-phase: research
+x-plaza-fs-phase: implementation
 ---
 
 # Plaza FS
@@ -13,7 +13,8 @@ experience. This bundle holds the durable knowledge of the project. Work (planne
 progress, done) lives in [.tickets/](https://github.com/cam/plaza-fs/tree/main/.tickets);
 facts and decisions live here.
 
-The project is in the **research phase**: the design has not started yet. Read
+The project is in the **implementation phase**: requirements, protocol, and prototype work
+trace to the completed research findings. Read
 [AGENTS.md](https://github.com/cam/plaza-fs/blob/main/AGENTS.md) first if you are an
 agent or a new collaborator.
 
@@ -27,8 +28,8 @@ agent or a new collaborator.
 
 ## Requirements
 
-* [SRS skeleton](requirements/srs.md) - draft requirements, IEEE 830 structure, to be
-  completed from the research phase.
+* [SRS](requirements/srs.md) - testable functional and quality requirements for the
+  prototype and later implementations.
 
 ## Decisions
 
@@ -40,6 +41,13 @@ agent or a new collaborator.
   skills, tickets, and a gate shared by every harness and human.
 * [ADR-0004](decisions/adr-0004-codex-privacy-boundary.md) - Privacy: the `codex` CLI is
   reserved for public, non-sensitive work.
+* [ADR-0005](decisions/adr-0005-linux-core-and-iroh-quic.md) - Architecture: Linux core
+  daemon and Iroh-backed QUIC.
+
+## Protocol
+
+* [Plaza Protocol v1](protocol/v1.md) - QUIC application handshake, repository transfer, and
+  invitation format.
 
 ## Research
 

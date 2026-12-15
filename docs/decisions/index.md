@@ -10,3 +10,5 @@ Design and process decisions that still constrain the work, one concept each.
   tickets, and a gate shared by every harness and human
 * [ADR-0004](adr-0004-codex-privacy-boundary.md) - Privacy: the `codex` CLI is reserved
   for public, non-sensitive work
+* [ADR-0005](adr-0005-linux-core-and-iroh-quic.md) - Architecture: Linux core daemon,
+  Plaza application protocol, and Iroh-backed QUIC transport

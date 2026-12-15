@@ -4,8 +4,8 @@ Plaza FS is a decentralized, self-hosted file storage and sync system. It is ins
 Syncthing (device-to-device sync, no central server) and by the everyday experience of
 Google Drive (folders, versions, sharing), but the data stays on your machines.
 
-Status: **research phase**. The design is not started yet; see [AGENTS.md](AGENTS.md) and
-the research plan at [docs/research/plan.md](docs/research/plan.md).
+Status: **implementation phase**. Requirements, architecture, and protocol are in
+[docs/](docs/index.md); the Rust library is an in-memory Linux-core prototype.
 
 ## Platform tiers
 
@@ -33,13 +33,13 @@ scripts/
   okf_validate.py    OKF v0.3 bundle validator
 docs/                OKF v0.3 knowledge bundle (index.md, log.md, requirements, decisions,
                      research, glossary, conventions)
-src/                 Rust core (placeholder until the design phase)
+src/                 Rust core prototype
 ```
 
 ## Building
 
 ```
-cargo build       # build the core (placeholder library until the design phase)
+cargo build       # build the in-memory core prototype
 scripts/check     # the gate: validates docs/ (OKF v0.3), then fmt, clippy, tests
 ```
 

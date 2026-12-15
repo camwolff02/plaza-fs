@@ -2,6 +2,14 @@
 
 ## 2026-12-14
 
+- **Creation**: Added the dependency-free Linux core prototype for repositories, immutable
+  versions, owner/viewer authorization, invitations, copies, backups, and conflict heads for
+  ticket `pf-rpx4`.
+- **Creation**: Added the accepted Linux-core and Iroh-QUIC architecture decision and the
+  draft Plaza Protocol v1 for ticket `pf-mpum`.
+- **Regeneration**: Replaced the SRS skeleton with testable requirements and research
+  traceability for ticket `pf-wyfz`.
+- **Creation**: Added the cited Iroh Internet-connectivity assessment for ticket `pf-vu69`.
 - **Creation**: Added the cited research finding on performance and delta transfer for ticket
   `pf-u6x2`.
 - **Creation**: Added the cited research finding on state and indexing for ticket `pf-vqkk`.
