@@ -34,11 +34,11 @@ before the web, and web findings are recorded as cited concepts. The sketch proj
 | `pf-3iw1` | Sync architectures | Done: [replicated metadata, reconciliation, and delta transfer](sync-architectures.md), verdict: adapt/inspire. | the replication model |
 | `pf-f0td` | Conflict resolution | Done: [causal detection and loss-avoiding reconciliation](conflict-resolution.md), verdict: adapt/inspire. | the versioning and conflict model |
 | `pf-31wf` | Storage and content addressing | Done: [immutable blocks and manifests](content-addressed-storage.md), verdict: adapt/defer. | the storage layout |
-| `pf-5j9u` | Crypto and key management | How should content be encrypted and keys managed across devices the user owns? | the security model |
-| `pf-6q28` | Networking and NAT traversal | How do devices find and connect to each other behind NAT, with what fallbacks? | the transport layer |
-| `pf-ydqw` | Platform tiers | What does a Linux-first, macOS/Android-second, Windows/iOS-third stack look like in Rust? | the platform strategy |
-| `pf-vqkk` | State and indexing | What local index of files, versions, and peers keeps sync correct and fast? | the index design |
-| `pf-u6x2` | Performance and delta transfer | How do you transfer only the changes of a file, and at what cost? | the delta-transfer design |
+| `pf-5j9u` | Crypto and key management | Done: [stable identities and scoped file keys](crypto-key-management.md), verdict: adapt/inspire/defer. | the security model |
+| `pf-6q28` | Networking and NAT traversal | Done: [direct-first connectivity and relay fallback](networking-nat-traversal.md), verdict: adapt/inspire/evaluate. | the transport layer |
+| `pf-ydqw` | Platform tiers | Done: [portable core and lifecycle adapters](platform-tiers.md), verdict: adapt/defer. | the platform strategy |
+| `pf-vqkk` | State and indexing | Done: [transactional local indexes and rebuild paths](state-and-indexing.md), verdict: adapt/inspire/defer. | the index design |
+| `pf-u6x2` | Performance and delta transfer | Done: [block reuse and optional deltas](performance-delta-transfer.md), verdict: adapt/inspire/defer. | the delta-transfer design |
 
 # Exit criteria
 

@@ -10,3 +10,13 @@ Findings from the research phase (epic `pf-vru5`), one cited concept per topic.
   reconciliation compared across Syncthing, Git, and CRDTs.
 * [Content-addressed storage](content-addressed-storage.md) - immutable blocks, manifests,
   and chunking trade-offs for deduplication and integrity.
+* [Crypto and key management](crypto-key-management.md) - stable device identity, scoped
+  encryption keys, rotation, and multi-recipient wrapping.
+* [Networking and NAT traversal](networking-nat-traversal.md) - discovery, direct paths,
+  candidate checks, relays, and transport selection.
+* [Platform tiers](platform-tiers.md) - portable core boundaries and platform lifecycle
+  constraints for desktop and mobile sync.
+* [State and indexing](state-and-indexing.md) - transactional local indexes, crash recovery,
+  and rebuildable scan state.
+* [Performance and delta transfer](performance-delta-transfer.md) - block reuse, rolling
+  deltas, bounded compression, and sparse-file restoration.

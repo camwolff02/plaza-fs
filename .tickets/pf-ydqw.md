@@ -1,6 +1,6 @@
 ---
 id: pf-ydqw
-status: open
+status: closed
 deps: []
 links: []
 created: 2026-12-15T05:17:11Z
@@ -14,3 +14,9 @@ tags: [research]
 
 Linux first, macOS/Android second, Windows/iOS third: what a Rust core means for each; FUSE vs VFS; background sync; mobile constraints.
 
+
+## Notes
+
+**2026-12-15T06:16:23Z**
+
+Added docs/research/platform-tiers.md: cited Android, Apple, and Windows platform documentation. Verdict: adapt/defer.
