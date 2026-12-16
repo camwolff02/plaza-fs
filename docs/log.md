@@ -2,6 +2,8 @@
 
 ## 2026-12-15
 
+- **Creation**: Added crash-safe local repository persistence with immutable version manifests
+  and rebuildable derived heads indexes for ticket `pf-vu6q`.
 - **Creation**: Added the cited programmable-data-layer trade study for agent workflows,
   realtime document types, and rebuildable application projections for tickets `pf-itry`,
   `pf-vgu2`, and `pf-k99r`.

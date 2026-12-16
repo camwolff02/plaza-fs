@@ -8,8 +8,13 @@ pub mod daemon;
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::fmt::{Display, Formatter};
+use std::fs::{self, File};
+use std::io::Write;
+use std::path::PathBuf;
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum CoreError {
     InvalidInput(&'static str),
     Unauthorized,
@@ -32,7 +37,7 @@ impl Error for CoreError {}
 
 macro_rules! ascii_id {
     ($name:ident) => {
-        #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+        #[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
         pub struct $name(String);
         impl $name {
             pub fn new(value: impl Into<String>) -> Result<Self, CoreError> {
@@ -55,7 +60,7 @@ ascii_id!(RepositoryId);
 ascii_id!(GrantId);
 ascii_id!(ReplicaId);
 
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 pub struct RelativePath(String);
 impl RelativePath {
     pub fn new(value: impl Into<String>) -> Result<Self, CoreError> {
@@ -77,7 +82,7 @@ impl RelativePath {
         &self.0
     }
 }
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 pub struct ContentId(String);
 impl ContentId {
     pub fn new(value: impl Into<String>) -> Result<Self, CoreError> {
@@ -94,9 +99,9 @@ impl ContentId {
         Ok(Self(value))
     }
 }
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 pub struct VersionId(u64);
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 pub struct KeyEpoch(u64);
 impl KeyEpoch {
     pub fn get(self) -> u64 {
@@ -104,26 +109,26 @@ impl KeyEpoch {
     }
 }
 
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 pub enum Scope {
     Collection,
     File(RelativePath),
 }
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 pub enum Authority {
     Read,
     Write,
     Manage,
     Store,
 }
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct CapabilityGrant {
     pub id: GrantId,
     pub scope: Scope,
     pub recipient: DeviceId,
     pub authorities: BTreeSet<Authority>,
 }
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct FileVersion {
     pub id: VersionId,
     pub content: ContentId,
@@ -131,12 +136,12 @@ pub struct FileVersion {
     pub parents: BTreeSet<VersionId>,
     pub epoch: KeyEpoch,
 }
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct BackupSnapshot {
     pub name: String,
     pub heads: BTreeMap<RelativePath, BTreeSet<VersionId>>,
 }
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct ReplicaReceipt {
     pub replica: ReplicaId,
     pub scope: Scope,
@@ -144,7 +149,7 @@ pub struct ReplicaReceipt {
     pub accepted_at: u64,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Repository {
     id: RepositoryId,
     grants: BTreeMap<GrantId, CapabilityGrant>,
@@ -364,11 +369,104 @@ impl Repository {
             .copied()
             .unwrap_or_else(|| self.epoch(&Scope::Collection))
     }
+    fn rebuild_heads(&mut self) -> Result<(), StoreError> {
+        let mut rebuilt = BTreeMap::new();
+        for (path, versions) in &self.files {
+            let mut heads = versions.keys().copied().collect::<BTreeSet<_>>();
+            for version in versions.values() {
+                for parent in &version.parents {
+                    if !versions.contains_key(parent) {
+                        return Err(StoreError::Invalid("version parent is missing"));
+                    }
+                    heads.remove(parent);
+                }
+            }
+            rebuilt.insert(path.clone(), heads);
+        }
+        self.heads = rebuilt;
+        Ok(())
+    }
+}
+
+#[derive(Debug)]
+pub enum StoreError {
+    Invalid(&'static str),
+    Io(std::io::Error),
+    Serialization(serde_json::Error),
+}
+impl Display for StoreError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Invalid(reason) => write!(formatter, "invalid persisted repository: {reason}"),
+            Self::Io(error) => write!(formatter, "storage I/O error: {error}"),
+            Self::Serialization(error) => write!(formatter, "storage encoding error: {error}"),
+        }
+    }
+}
+impl Error for StoreError {}
+impl From<std::io::Error> for StoreError {
+    fn from(value: std::io::Error) -> Self {
+        Self::Io(value)
+    }
+}
+impl From<serde_json::Error> for StoreError {
+    fn from(value: serde_json::Error) -> Self {
+        Self::Serialization(value)
+    }
+}
+
+/// Crash-safe local state store. `state.json` is authoritative; `index.json` is derived.
+#[derive(Clone, Debug)]
+pub struct RepositoryStore {
+    root: PathBuf,
+}
+impl RepositoryStore {
+    pub fn new(root: impl Into<PathBuf>) -> Self {
+        Self { root: root.into() }
+    }
+    pub fn save(&self, repository: &Repository) -> Result<(), StoreError> {
+        fs::create_dir_all(self.manifests_dir())?;
+        let encoded = serde_json::to_vec(repository)?;
+        self.atomic_write(self.state_path(), &encoded)?;
+        for versions in repository.files.values() {
+            for version in versions.values() {
+                let encoded = serde_json::to_vec(version)?;
+                let filename = format!("{}.json", version.id.0);
+                self.atomic_write(self.manifests_dir().join(filename), &encoded)?;
+            }
+        }
+        let derived = serde_json::to_vec(&repository.heads)?;
+        self.atomic_write(self.index_path(), &derived)
+    }
+    pub fn load(&self) -> Result<Repository, StoreError> {
+        let bytes = fs::read(self.state_path())?;
+        let mut repository: Repository = serde_json::from_slice(&bytes)?;
+        repository.rebuild_heads()?;
+        Ok(repository)
+    }
+    fn atomic_write(&self, path: PathBuf, bytes: &[u8]) -> Result<(), StoreError> {
+        let temporary = path.with_extension("tmp");
+        let mut file = File::create(&temporary)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        fs::rename(temporary, path)?;
+        Ok(())
+    }
+    fn state_path(&self) -> PathBuf {
+        self.root.join("state.json")
+    }
+    fn index_path(&self) -> PathBuf {
+        self.root.join("index.json")
+    }
+    fn manifests_dir(&self) -> PathBuf {
+        self.root.join("manifests")
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
     fn device(value: &str) -> DeviceId {
         DeviceId::new(value).expect("test device")
     }
@@ -386,6 +484,13 @@ mod tests {
     }
     fn authorities(values: &[Authority]) -> BTreeSet<Authority> {
         values.iter().copied().collect()
+    }
+    fn store() -> RepositoryStore {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock after epoch")
+            .as_nanos();
+        RepositoryStore::new(std::env::temp_dir().join(format!("plaza-fs-test-{nonce}")))
     }
     #[test]
     fn file_grant_isolated_from_other_files() {
@@ -473,5 +578,26 @@ mod tests {
         assert!(r.receipt_is_fresh(&replica, 15, 5).expect("fresh"));
         assert!(!r.receipt_is_fresh(&replica, 16, 5).expect("stale"));
         assert_eq!(r.backup(&peer, "no"), Err(CoreError::Unauthorized));
+    }
+    #[test]
+    fn state_survives_restart_and_rebuilds_a_corrupt_index() {
+        let founder = device("founder");
+        let file = path("saved.txt");
+        let mut repository = repo();
+        repository
+            .commit(&founder, file.clone(), content("a1"), BTreeSet::new())
+            .expect("commit");
+        let store = store();
+        store.save(&repository).expect("save");
+        fs::write(store.index_path(), b"invalid derived index").expect("corrupt index");
+        let loaded = store.load().expect("load authoritative state");
+        assert_eq!(loaded.heads(&founder, &file).expect("heads").len(), 1);
+    }
+    #[test]
+    fn malformed_authoritative_state_is_rejected() {
+        let store = store();
+        fs::create_dir_all(&store.root).expect("create state directory");
+        fs::write(store.state_path(), b"not json").expect("write malformed state");
+        assert!(matches!(store.load(), Err(StoreError::Serialization(_))));
     }
 }
