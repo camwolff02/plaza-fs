@@ -1,5 +1,11 @@
 # Log
 
+## 2026-12-15
+
+- **Creation**: Added cited findings on capability governance and future-access revocation,
+  composable encrypted remote backup targets, and Iroh versus libp2p transport choices for
+  tickets `pf-y5xr`, `pf-bs2z`, and `pf-gr3g`.
+
 ## 2026-12-14
 
 - **Creation**: Added the dependency-free Linux core prototype for repositories, immutable

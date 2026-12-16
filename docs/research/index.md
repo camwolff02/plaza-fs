@@ -22,3 +22,9 @@ Findings from the research phase (epic `pf-vru5`), one cited concept per topic.
   deltas, bounded compression, and sparse-file restoration.
 * [Iroh Internet connectivity](iroh-internet-connectivity.md) - key-addressed QUIC, direct
   NAT traversal, relay fallback, and its infrastructure trust boundary.
+* [Capability governance and future-access revocation](capability-governance-and-revocation.md)
+  - scoped least-authority sharing, membership epochs, and the boundary of revocation.
+* [Composable encrypted remote backup targets](composable-encrypted-remote-backup.md) -
+  storage-only peers, encrypted object replicas, receipts, and retention signaling.
+* [Decentralized transport comparison](decentralized-transport-comparison.md) - Iroh and
+  libp2p against Plaza's direct-first, relay-fallback transport contract.

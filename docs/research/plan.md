@@ -4,7 +4,7 @@ title: "Research plan: Plaza FS foundations"
 description: "Which topics are researched, the question each must answer, and the design decision it feeds."
 tags: [research, plan, design]
 status: draft
-generated: { by: opencode/qwen3.8-27b, at: "2026-12-14T21:30:00Z" }
+generated: { by: codex/gpt-5, at: "2026-12-15T00:00:00Z" }
 stale_after: "2027-06-01T00:00:00Z"
 ---
 
@@ -39,6 +39,9 @@ before the web, and web findings are recorded as cited concepts. The sketch proj
 | `pf-ydqw` | Platform tiers | Done: [portable core and lifecycle adapters](platform-tiers.md), verdict: adapt/defer. | the platform strategy |
 | `pf-vqkk` | State and indexing | Done: [transactional local indexes and rebuild paths](state-and-indexing.md), verdict: adapt/inspire/defer. | the index design |
 | `pf-u6x2` | Performance and delta transfer | Done: [block reuse and optional deltas](performance-delta-transfer.md), verdict: adapt/inspire/defer. | the delta-transfer design |
+| `pf-y5xr` | Capability governance and revocation | Done: [scoped capabilities and membership epochs](capability-governance-and-revocation.md), verdict: adapt/inspire/defer. | sharing and membership model |
+| `pf-bs2z` | Encrypted remote backup targets | Done: [storage-only remote replicas](composable-encrypted-remote-backup.md), verdict: adapt/inspire/defer. | backup and replica model |
+| `pf-gr3g` | Decentralized transport comparison | Done: [Iroh and libp2p comparison](decentralized-transport-comparison.md), verdict: adopt/evaluate/adapt. | transport adapter and prototype direction |
 
 # Exit criteria
 
