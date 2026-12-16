@@ -2,6 +2,9 @@
 
 ## 2026-12-15
 
+- **Creation**: Added scoped-capability, future-access revocation, and encrypted
+  storage-replica requirements, protocol messages, glossary terms, and ADR-0006 for ticket
+  `pf-gnsi`.
 - **Creation**: Added cited findings on capability governance and future-access revocation,
   composable encrypted remote backup targets, and Iroh versus libp2p transport choices for
   tickets `pf-y5xr`, `pf-bs2z`, and `pf-gr3g`.

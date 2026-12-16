@@ -12,3 +12,5 @@ Design and process decisions that still constrain the work, one concept each.
   for public, non-sensitive work
 * [ADR-0005](adr-0005-linux-core-and-iroh-quic.md) - Architecture: Linux core daemon,
   Plaza application protocol, and Iroh-backed QUIC transport
+* [ADR-0006](adr-0006-scoped-capabilities-and-replica-targets.md) - Architecture: scoped
+  capabilities, future-access revocation, and encrypted storage-only replicas

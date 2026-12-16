@@ -1,6 +1,6 @@
 ---
 id: pf-gnsi
-status: open
+status: closed
 deps: [pf-y5xr, pf-bs2z, pf-gr3g]
 links: []
 created: 2026-12-16T04:49:44Z
@@ -17,3 +17,9 @@ Apply accepted research to first-class file sharing, presentation-agnostic invit
 
 SRS, protocol, glossary, and ADRs precisely describe the scoped capabilities and encrypted replica target model, with traceability to research.
 
+
+## Notes
+
+**2026-12-16T04:58:54Z**
+
+Applied the three accepted research findings to docs/requirements/srs.md, docs/protocol/v1.md, docs/glossary.md, and ADR-0006.

@@ -4,7 +4,7 @@ title: "Software Requirements Specification: Plaza FS"
 description: "Product requirements for Plaza FS, structured after IEEE 830 / ISO 29148 and traceable to the completed research bundle."
 tags: [requirements, srs, design]
 status: draft
-generated: { by: codex/gpt-5, at: "2026-12-14T00:00:00Z" }
+generated: { by: codex/gpt-5, at: "2026-12-15T00:00:00Z" }
 sources:
   - id: ieee830
     resource: https://standards.ieee.org/ieee/830/2652/
@@ -15,6 +15,15 @@ sources:
   - id: iroh-research
     resource: ../research/iroh-internet-connectivity.md
     title: "Iroh for Internet-wide QUIC connectivity"
+  - id: governance-research
+    resource: ../research/capability-governance-and-revocation.md
+    title: "Capability governance and future-access revocation"
+  - id: backup-research
+    resource: ../research/composable-encrypted-remote-backup.md
+    title: "Composable encrypted remote backup targets"
+  - id: transport-research
+    resource: ../research/decentralized-transport-comparison.md
+    title: "Decentralized transport comparison: Iroh and libp2p"
 ---
 
 # 1. Introduction
@@ -68,12 +77,14 @@ Syncthing-protocol implementation.
 
 ## 2.2 User classes
 
-* **Owner** creates repositories, adds devices and members, controls membership, and can
-  grant or revoke write access.
-* **Editor** may read, synchronize, copy, back up, and create new versions in a repository
-  where the owner granted owner-level access.
+* **Owner** holds a scoped write and membership-management capability. A collection may have
+  zero or more owners; there is no global administrator.
+* **Editor** may read, synchronize, copy, back up, and create new versions in a scope where
+  a grant includes write authority.
 * **Viewer** may read, synchronize, copy, and back up content shared with them but cannot
-  create repository versions or modify membership.
+  create versions or change membership unless separately authorized.
+* **Storage peer** receives encrypted replica objects under a storage grant, but is not a
+  reader, writer, or member merely by storing them.
 * **Client or daemon** acts only through a local authenticated API and never gains authority
   merely by discovering a peer.
 
@@ -89,15 +100,15 @@ an embedded local-state store; frontends are not part of the core process.
 Content authority remains with participating devices. A relay or discovery service may assist
 connectivity but is not an authority for repository membership or content access. The wire
 transport must use QUIC with authenticated encryption. The prototype may depend on Iroh for
-QUIC traversal and relay fallback.[^iroh-research]
+QUIC traversal and relay fallback behind a replaceable transport adapter.[^iroh-research][^transport-research]
 
 ## 2.5 Assumptions and dependencies
 
 Users verify or otherwise securely receive a device or sharing invitation identity before
 granting access. Filesystem watchers are treated as accelerators and periodic scans establish
 completeness. Relay operators can observe connection metadata but must not receive content
-keys. The prototype deliberately defers multi-user recovery, encrypted-content deduplication,
-and automated key revocation guarantees.
+keys. The prototype deliberately defers multi-user recovery and encrypted-content deduplication.
+Revocation protects future encrypted content, not copies or keys a recipient already obtained.[^governance-research]
 
 # 3. Specific requirements
 
@@ -115,10 +126,12 @@ implementation constraints inferred from research and remain reviewable.
 | PF-FR-004 | The core shall detect concurrent incompatible opaque-file versions and preserve every version for user resolution. | Must | two-node conflict test |
 | PF-FR-005 | The core shall create a backup snapshot that is immutable, named, and restorable into a new repository path. | Must | snapshot/restore test |
 | PF-FR-006 | The core shall copy a selected version to a caller-selected local destination without changing the source version. | Must | API test |
-| PF-FR-007 | An owner shall be able to share a repository or selected item with a recipient as viewer or owner. | Must | authorization test |
-| PF-FR-008 | A viewer shall be able to read, synchronize, copy, and back up shared content but shall be denied version creation and membership changes. | Must | authorization test |
-| PF-FR-009 | An owner shall be able to create versions and manage membership in shared content. | Must | authorization test |
-| PF-FR-010 | The system shall export a compact invitation that a recipient can import without manual address or firewall configuration. | Must | invitation round-trip test |
+| PF-FR-007 | The core shall grant a recipient read or write authority for either a whole collection or one individual file, with the target scope encoded in the grant. | Must | scope authorization matrix test |
+| PF-FR-008 | A recipient holding read authority shall be able to read, synchronize, copy, and back up only its granted scope and shall be denied writes and membership changes unless separately authorized. | Must | scope authorization matrix test |
+| PF-FR-009 | A collection policy shall support multiple membership-management capability holders and define the authorization rule for grants, removals, and dissolution without a global administrator. | Must | policy transition test |
+| PF-FR-010 | The backend shall create and import an opaque, signed invitation independently of its presentation as a token, QR code, or clickable link. | Must | invitation round-trip test |
+| PF-FR-011 | The core shall grant a designated remote peer authority to retain encrypted replica objects for a scope without granting plaintext read, write, or membership authority. | Must | storage-peer authorization test |
+| PF-FR-012 | The core shall record a signed replica receipt and evaluate its freshness against the backup policy. | Should | replica receipt test |
 
 ## 3.2 Performance requirements
 
@@ -151,16 +164,20 @@ implementation constraints inferred from research and remain reviewable.
 | PF-SR-001 | Every peer connection shall use QUIC authenticated encryption and bind the peer transport identity to a Plaza device identity before authorization. | Must | integration test |
 | PF-SR-002 | Repository authorization shall be checked for every operation that reads, writes, shares, or changes membership. | Must | authorization matrix test |
 | PF-SR-003 | The system shall not send repository content keys to relay or discovery services. | Must | protocol review |
-| PF-SR-004 | The system shall support key-version metadata sufficient to rotate future content keys without making prior versions unreadable. | Should | format test |
+| PF-SR-004 | The system shall represent each content scope with an explicit key epoch and recipient-specific wrapping metadata. | Must | format test |
+| PF-SR-005 | On removal from a content scope, the system shall advance its key epoch and encrypt all newly committed content in that scope without a key wrapping for the removed recipient. | Must | revocation integration test |
+| PF-SR-006 | The system shall state and enforce that revocation cannot erase plaintext, ciphertext, or keys already acquired by a recipient. | Must | specification review and API test |
+| PF-SR-007 | The system shall not send a content-decryption key solely because a peer holds a storage grant. | Must | protocol review and authorization test |
 
 ## 3.6 Network requirements
 
 | ID | Requirement | Priority | Verification |
 |---|---|---|---|
-| PF-NR-001 | The implementation shall use QUIC for Plaza peer sessions. | Must | integration test |
+| PF-NR-001 | The implementation shall use QUIC for Plaza peer sessions through a transport adapter that does not determine Plaza authorization. | Must | integration test |
 | PF-NR-002 | The implementation shall attempt a direct authenticated path and may use a relay fallback without requiring firewall port forwarding or a mesh VPN. | Must | NAT/relay integration test |
 | PF-NR-003 | The operator shall be able to configure relay and discovery infrastructure. | Must | configuration test |
 | PF-NR-004 | The implementation shall report relay use and reconnect after an address or network-path change. | Should | simulated path-change test |
+| PF-NR-005 | The transport adapter shall expose peer identity binding, streams, relay or direct path state, and infrastructure configuration without leaking transport-specific identifiers into grants. | Must | adapter contract test |
 
 ## 3.7 Platform requirements
 
@@ -182,11 +199,13 @@ The findings that ground this document, one concept per topic, live in
 | Requirement area | Research grounding | Design output |
 |---|---|---|
 | Sync, versions, conflicts | [sync architectures](../research/sync-architectures.md), [conflict resolution](../research/conflict-resolution.md) | replication and conflict model |
-| Content, index, backup | [content storage](../research/content-addressed-storage.md), [state and indexing](../research/state-and-indexing.md) | manifest and local-state model |
-| Permissions and key scope | [crypto and key management](../research/crypto-key-management.md) | authorization and key model |
-| Internet connectivity | [networking](../research/networking-nat-traversal.md), [Iroh](../research/iroh-internet-connectivity.md) | QUIC session and relay policy |
+| Content, index, backup | [content storage](../research/content-addressed-storage.md), [state and indexing](../research/state-and-indexing.md), [encrypted remote backup](../research/composable-encrypted-remote-backup.md) | manifest, replica, and local-state model |
+| Permissions and key scope | [crypto and key management](../research/crypto-key-management.md), [capability governance](../research/capability-governance-and-revocation.md) | scoped grants, policy, and key epochs |
+| Internet connectivity | [networking](../research/networking-nat-traversal.md), [Iroh](../research/iroh-internet-connectivity.md), [transport comparison](../research/decentralized-transport-comparison.md) | QUIC session, transport adapter, and relay policy |
 | Platform and performance | [platform tiers](../research/platform-tiers.md), [delta transfer](../research/performance-delta-transfer.md) | daemon and transfer policies |
 
 [^ieee830]: IEEE 830-1998, <https://standards.ieee.org/ieee/830/2652/>
 [^srs-template]: jam01/SRS-Template, <https://github.com/jam01/SRS-Template>
 [^iroh-research]: [Iroh for Internet-wide QUIC connectivity](../research/iroh-internet-connectivity.md)
+[^governance-research]: [Capability governance and future-access revocation](../research/capability-governance-and-revocation.md)
+[^transport-research]: [Decentralized transport comparison: Iroh and libp2p](../research/decentralized-transport-comparison.md)

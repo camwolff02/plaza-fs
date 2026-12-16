@@ -43,6 +43,8 @@ agent or a new collaborator.
   reserved for public, non-sensitive work.
 * [ADR-0005](decisions/adr-0005-linux-core-and-iroh-quic.md) - Architecture: Linux core
   daemon and Iroh-backed QUIC.
+* [ADR-0006](decisions/adr-0006-scoped-capabilities-and-replica-targets.md) - Architecture:
+  scoped capabilities, future-access revocation, and encrypted replica targets.
 
 ## Protocol
 

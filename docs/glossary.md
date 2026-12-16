@@ -4,7 +4,7 @@ title: "Plaza FS glossary"
 description: "The project vocabulary: one entry per term, with the meaning used in this repo."
 tags: [glossary]
 status: stable
-generated: { by: opencode/qwen3.8-27b, at: "2026-12-14T21:30:00Z" }
+generated: { by: codex/gpt-5, at: "2026-12-15T00:00:00Z" }
 ---
 
 # Terms
@@ -96,3 +96,27 @@ concurrently. A research topic (ticket `pf-f0td`).
 
 The research method: look up the local bundle and cached knowledge before searching the
 web, and record web findings as cited concepts.
+
+## Capability grant
+
+A signed, scoped statement of authority. Plaza uses distinct read, write,
+membership-management, and storage grants so authority does not imply unrelated power.
+
+## Scope
+
+The exact object tree controlled by a capability grant: an individual file or a collection.
+
+## Key epoch
+
+The monotonically advancing encryption-key generation for a scope. New content after a
+recipient removal uses a fresh epoch that the removed recipient does not receive.
+
+## Storage peer
+
+A device authorized to retain encrypted replica objects for a scope, without being given a
+content-decryption, write, or membership-management capability.
+
+## Replica receipt
+
+A signed statement from a storage peer that it accepted specified encrypted objects at a
+given time. It is evidence of acceptance, not proof of indefinite retention.
