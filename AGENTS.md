@@ -48,6 +48,10 @@ facts** (what is known, what is decided, and why). Neither repeats the other.
   in-session with local tools; use codex only for public, non-sensitive work.
 - After your work is done, commit it. Push only if a remote is configured; verify the push
   landed (local HEAD = `origin/main`). Never leave work uncommitted.
+- For concurrent implementation work, create one focused branch and isolated Git worktree per
+  ticket or tightly coupled ticket pair. Run the gate in that worktree, commit there, push the
+  topic branch, then integrate into `main` only after verification. Do not make concurrent
+  feature edits in the main worktree.
 
 ## What is next
 

@@ -1,7 +1,7 @@
 ---
 id: pf-5ulf
-status: open
-deps: []
+status: in_progress
+deps: [pf-vu6q]
 links: []
 created: 2026-12-15T07:35:43Z
 type: feature

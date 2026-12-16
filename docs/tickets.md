@@ -54,6 +54,13 @@ change; never do untracked work. Run everything from the repo root with `scripts
 4. `scripts/tk add-note <id> "what landed"` (or pipe a note on stdin).
 5. `scripts/tk close <id>`; the close commit is the commit that finishes the work.
 
+# Parallel implementation
+
+Concurrent feature work uses one focused branch and isolated Git worktree per ticket or tightly
+coupled ticket pair. Each worktree runs its own gate, commits and pushes its topic branch, and
+is integrated into `main` only after verification. The main worktree is not used for concurrent
+feature edits.
+
 # Board and queries
 
 * `scripts/board` renders the kanban: Backlog (open, unblocked), In progress, Blocked,

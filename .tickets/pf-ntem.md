@@ -1,7 +1,7 @@
 ---
 id: pf-ntem
 status: open
-deps: []
+deps: [pf-vu6q, pf-5ulf]
 links: []
 created: 2026-12-16T07:59:47Z
 type: feature
