@@ -3,6 +3,8 @@
 //! Persistence, cryptography, filesystem scanning, local RPC, and QUIC are adapters around
 //! this deterministic capability model.
 
+pub mod daemon;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::fmt::{Display, Formatter};
