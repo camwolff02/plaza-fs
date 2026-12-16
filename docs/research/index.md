@@ -28,3 +28,5 @@ Findings from the research phase (epic `pf-vru5`), one cited concept per topic.
   storage-only peers, encrypted object replicas, receipts, and retention signaling.
 * [Decentralized transport comparison](decentralized-transport-comparison.md) - Iroh and
   libp2p against Plaza's direct-first, relay-fallback transport contract.
+* [A decentralized programmable data layer](decentralized-programmable-data-layer.md) -
+  agent workspaces, typed realtime documents, and rebuildable application projections.

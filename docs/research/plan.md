@@ -42,6 +42,9 @@ before the web, and web findings are recorded as cited concepts. The sketch proj
 | `pf-y5xr` | Capability governance and revocation | Done: [scoped capabilities and membership epochs](capability-governance-and-revocation.md), verdict: adapt/inspire/defer. | sharing and membership model |
 | `pf-bs2z` | Encrypted remote backup targets | Done: [storage-only remote replicas](composable-encrypted-remote-backup.md), verdict: adapt/inspire/defer. | backup and replica model |
 | `pf-gr3g` | Decentralized transport comparison | Done: [Iroh and libp2p comparison](decentralized-transport-comparison.md), verdict: adopt/evaluate/adapt. | transport adapter and prototype direction |
+| `pf-itry` | Agent-scale source control | Done: [programmable data layer](decentralized-programmable-data-layer.md), verdict: adapt/ignore. | agent workspace and projection boundary |
+| `pf-vgu2` | Realtime replicated documents | Done: [programmable data layer](decentralized-programmable-data-layer.md), verdict: adapt/evaluate. | typed-object layer |
+| `pf-k99r` | Database models | Done: [programmable data layer](decentralized-programmable-data-layer.md), verdict: adapt/inspire/ignore. | projection adapter boundary |
 
 # Exit criteria
 

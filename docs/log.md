@@ -2,6 +2,9 @@
 
 ## 2026-12-15
 
+- **Creation**: Added the cited programmable-data-layer trade study for agent workflows,
+  realtime document types, and rebuildable application projections for tickets `pf-itry`,
+  `pf-vgu2`, and `pf-k99r`.
 - **Regeneration**: Replaced the in-memory owner/viewer core model with scoped capability
   grants, key epochs, storage-only replica receipts, and authorization tests for ticket
   `pf-k1g0`.
