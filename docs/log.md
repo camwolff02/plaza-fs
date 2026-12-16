@@ -2,6 +2,9 @@
 
 ## 2026-12-15
 
+- **Regeneration**: Replaced the in-memory owner/viewer core model with scoped capability
+  grants, key epochs, storage-only replica receipts, and authorization tests for ticket
+  `pf-k1g0`.
 - **Creation**: Added scoped-capability, future-access revocation, and encrypted
   storage-replica requirements, protocol messages, glossary terms, and ADR-0006 for ticket
   `pf-gnsi`.

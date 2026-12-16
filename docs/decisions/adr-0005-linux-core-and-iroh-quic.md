@@ -4,7 +4,7 @@ title: "ADR-0005: Linux core daemon and Iroh-backed QUIC"
 description: "The initial architecture: a frontend-independent Rust core, Linux daemon, local API, and Iroh transport beneath a Plaza authorization protocol."
 tags: [decision, architecture, linux, quic, iroh, prototype]
 status: stable
-generated: { by: codex/gpt-5, at: "2026-12-14T00:00:00Z" }
+generated: { by: codex/gpt-5, at: "2026-12-15T00:00:00Z" }
 sources:
   - id: srs
     resource: ../requirements/srs.md
@@ -12,6 +12,9 @@ sources:
   - id: iroh-research
     resource: ../research/iroh-internet-connectivity.md
     title: "Iroh for Internet-wide QUIC connectivity"
+  - id: scoped-capabilities
+    resource: adr-0006-scoped-capabilities-and-replica-targets.md
+    title: "ADR-0006: Scoped capabilities and encrypted replica targets"
 ---
 
 # ADR-0005: Linux core daemon and Iroh-backed QUIC
@@ -22,16 +25,16 @@ Status: accepted for the prototype. Date: 2026-12-14. Decision-makers: project o
 ## Context and problem
 
 Plaza FS needs a Linux-first core that can outlive and serve multiple frontends, synchronize
-over the public Internet without manual firewall changes, and enforce owner/viewer sharing
-semantics. The requirements mandate QUIC while retaining operator control of relay and
+over the public Internet without manual firewall changes, and enforce Plaza sharing semantics.
+The requirements mandate QUIC while retaining operator control of relay and
 discovery infrastructure.[^srs]
 
 ## Decision outcome
 
 The prototype has four replaceable layers:
 
-1. **Core library**: deterministic repository, manifest, version, role, and authorization
-   operations. It has no socket or GUI dependency.
+1. **Core library**: deterministic repository, manifest, version, capability-grant, and
+   authorization operations. It has no socket or GUI dependency.
 2. **Daemon adapter**: owns local persistence, filesystem scanning, transport scheduling, and
    exposes the core through a local API.
 3. **Plaza Protocol v1**: application handshake and messages for repository membership,
@@ -41,10 +44,9 @@ The prototype has four replaceable layers:
    paths, and relay fallback. Plaza validates membership and role after Iroh authenticates the
    transport peer.[^iroh-research]
 
-Repository history is immutable manifests referencing immutable blocks. A repository membership
-record maps an identity to `owner` or `viewer`; only owners may submit a new manifest or mutate
-membership. A viewer may request authorized manifests and blocks, create a local backup, or
-copy content to a local path.
+Repository history is immutable manifests referencing immutable blocks. Scoped sharing,
+membership policy, future-access revocation, and encrypted storage replicas are defined by
+ADR-0006.[^scoped-capabilities]
 
 ## Consequences
 
@@ -60,3 +62,4 @@ copy content to a local path.
 
 [^srs]: [Software Requirements Specification: Plaza FS](../requirements/srs.md)
 [^iroh-research]: [Iroh for Internet-wide QUIC connectivity](../research/iroh-internet-connectivity.md)
+[^scoped-capabilities]: [ADR-0006: Scoped capabilities and encrypted replica targets](adr-0006-scoped-capabilities-and-replica-targets.md)

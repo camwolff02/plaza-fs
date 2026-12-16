@@ -5,7 +5,8 @@ Syncthing (device-to-device sync, no central server) and by the everyday experie
 Google Drive (folders, versions, sharing), but the data stays on your machines.
 
 Status: **implementation phase**. Requirements, architecture, and protocol are in
-[docs/](docs/index.md); the Rust library is an in-memory Linux-core prototype.
+[docs/](docs/index.md); the Rust library is an in-memory Linux-core prototype with scoped
+capability grants, key epochs, and encrypted replica-target records.
 
 ## Platform tiers
 

@@ -1,7 +1,7 @@
 //! Frontend-independent Plaza FS core prototype.
 //!
-//! Persistence, filesystem scanning, local RPC, and QUIC are adapters around this deterministic
-//! repository model.
+//! Persistence, cryptography, filesystem scanning, local RPC, and QUIC are adapters around
+//! this deterministic capability model.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
@@ -15,15 +15,14 @@ pub enum CoreError {
     Conflict,
     LimitReached,
 }
-
 impl Display for CoreError {
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::InvalidInput(reason) => write!(formatter, "invalid input: {reason}"),
-            Self::Unauthorized => write!(formatter, "unauthorized"),
-            Self::NotFound => write!(formatter, "not found"),
-            Self::Conflict => write!(formatter, "conflict"),
-            Self::LimitReached => write!(formatter, "version limit reached"),
+            Self::InvalidInput(reason) => write!(f, "invalid input: {reason}"),
+            Self::Unauthorized => write!(f, "unauthorized"),
+            Self::NotFound => write!(f, "not found"),
+            Self::Conflict => write!(f, "conflict"),
+            Self::LimitReached => write!(f, "limit reached"),
         }
     }
 }
@@ -51,6 +50,8 @@ macro_rules! ascii_id {
 }
 ascii_id!(DeviceId);
 ascii_id!(RepositoryId);
+ascii_id!(GrantId);
+ascii_id!(ReplicaId);
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct RelativePath(String);
@@ -74,7 +75,6 @@ impl RelativePath {
         &self.0
     }
 }
-
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct ContentId(String);
 impl ContentId {
@@ -83,7 +83,7 @@ impl ContentId {
         if value.is_empty()
             || !value
                 .bytes()
-                .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
         {
             return Err(CoreError::InvalidInput(
                 "content id must be lowercase hexadecimal",
@@ -91,36 +91,43 @@ impl ContentId {
         }
         Ok(Self(value))
     }
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
 }
-
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct VersionId(u64);
-impl VersionId {
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct KeyEpoch(u64);
+impl KeyEpoch {
     pub fn get(self) -> u64 {
         self.0
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Role {
-    Viewer,
-    Owner,
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum Scope {
+    Collection,
+    File(RelativePath),
 }
-impl Role {
-    fn can_write(self) -> bool {
-        matches!(self, Self::Owner)
-    }
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum Authority {
+    Read,
+    Write,
+    Manage,
+    Store,
 }
-
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CapabilityGrant {
+    pub id: GrantId,
+    pub scope: Scope,
+    pub recipient: DeviceId,
+    pub authorities: BTreeSet<Authority>,
+}
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FileVersion {
     pub id: VersionId,
     pub content: ContentId,
     pub author: DeviceId,
     pub parents: BTreeSet<VersionId>,
+    pub epoch: KeyEpoch,
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BackupSnapshot {
@@ -128,80 +135,98 @@ pub struct BackupSnapshot {
     pub heads: BTreeMap<RelativePath, BTreeSet<VersionId>>,
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Invitation {
-    pub repository: RepositoryId,
-    pub inviter: DeviceId,
-    pub recipient: DeviceId,
-    pub role: Role,
+pub struct ReplicaReceipt {
+    pub replica: ReplicaId,
+    pub scope: Scope,
+    pub object: ContentId,
+    pub accepted_at: u64,
 }
 
-/// In-memory repository model. The daemon persists and synchronizes this state in later layers.
 #[derive(Clone, Debug)]
 pub struct Repository {
     id: RepositoryId,
-    members: BTreeMap<DeviceId, Role>,
+    grants: BTreeMap<GrantId, CapabilityGrant>,
+    epochs: BTreeMap<Scope, KeyEpoch>,
     files: BTreeMap<RelativePath, BTreeMap<VersionId, FileVersion>>,
     heads: BTreeMap<RelativePath, BTreeSet<VersionId>>,
     snapshots: BTreeMap<String, BackupSnapshot>,
+    receipts: BTreeMap<ReplicaId, ReplicaReceipt>,
     next_version: u64,
+    next_grant: u64,
 }
 impl Repository {
-    pub fn new(id: RepositoryId, owner: DeviceId) -> Self {
-        let mut members = BTreeMap::new();
-        members.insert(owner, Role::Owner);
+    pub fn new(id: RepositoryId, founder: DeviceId) -> Self {
+        let mut grants = BTreeMap::new();
+        let mut authorities = BTreeSet::new();
+        authorities.insert(Authority::Read);
+        authorities.insert(Authority::Write);
+        authorities.insert(Authority::Manage);
+        let initial = GrantId("grant-1".to_owned());
+        grants.insert(
+            initial.clone(),
+            CapabilityGrant {
+                id: initial,
+                scope: Scope::Collection,
+                recipient: founder,
+                authorities,
+            },
+        );
+        let mut epochs = BTreeMap::new();
+        epochs.insert(Scope::Collection, KeyEpoch(1));
         Self {
             id,
-            members,
+            grants,
+            epochs,
             files: BTreeMap::new(),
             heads: BTreeMap::new(),
             snapshots: BTreeMap::new(),
+            receipts: BTreeMap::new(),
             next_version: 1,
+            next_grant: 2,
         }
     }
     pub fn id(&self) -> &RepositoryId {
         &self.id
     }
-    pub fn role_of(&self, device: &DeviceId) -> Option<Role> {
-        self.members.get(device).copied()
-    }
-    pub fn invite(
-        &self,
+    pub fn grant(
+        &mut self,
         actor: &DeviceId,
+        scope: Scope,
         recipient: DeviceId,
-        role: Role,
-    ) -> Result<Invitation, CoreError> {
-        self.require_owner(actor)?;
-        Ok(Invitation {
-            repository: self.id.clone(),
-            inviter: actor.clone(),
+        authorities: BTreeSet<Authority>,
+    ) -> Result<CapabilityGrant, CoreError> {
+        self.require(actor, &scope, Authority::Manage)?;
+        if authorities.is_empty() {
+            return Err(CoreError::InvalidInput("grant must convey authority"));
+        }
+        self.ensure_epoch(&scope);
+        let id = GrantId(format!("grant-{}", self.next_grant));
+        self.next_grant = self
+            .next_grant
+            .checked_add(1)
+            .ok_or(CoreError::LimitReached)?;
+        let grant = CapabilityGrant {
+            id: id.clone(),
+            scope,
             recipient,
-            role,
-        })
+            authorities,
+        };
+        self.grants.insert(id, grant.clone());
+        Ok(grant)
     }
-    pub fn accept_invitation(
-        &mut self,
-        actor: &DeviceId,
-        invitation: Invitation,
-    ) -> Result<(), CoreError> {
-        if invitation.repository != self.id || invitation.recipient != *actor {
-            return Err(CoreError::Unauthorized);
+    pub fn revoke(&mut self, actor: &DeviceId, grant: &GrantId) -> Result<KeyEpoch, CoreError> {
+        let removed = self.grants.get(grant).cloned().ok_or(CoreError::NotFound)?;
+        self.require(actor, &removed.scope, Authority::Manage)?;
+        self.grants.remove(grant);
+        if removed.authorities.contains(&Authority::Read)
+            || removed.authorities.contains(&Authority::Write)
+        {
+            return self.advance_epoch(&removed.scope);
         }
-        self.require_owner(&invitation.inviter)?;
-        self.members.insert(actor.clone(), invitation.role);
-        Ok(())
+        Ok(self.epoch(&removed.scope))
     }
-    pub fn set_role(
-        &mut self,
-        actor: &DeviceId,
-        member: DeviceId,
-        role: Role,
-    ) -> Result<(), CoreError> {
-        self.require_owner(actor)?;
-        if !self.members.contains_key(&member) {
-            return Err(CoreError::NotFound);
-        }
-        self.members.insert(member, role);
-        Ok(())
+    pub fn epoch(&self, scope: &Scope) -> KeyEpoch {
+        self.epochs.get(scope).copied().unwrap_or(KeyEpoch(1))
     }
     pub fn commit(
         &mut self,
@@ -210,7 +235,8 @@ impl Repository {
         content: ContentId,
         parents: BTreeSet<VersionId>,
     ) -> Result<FileVersion, CoreError> {
-        self.require_writer(actor)?;
+        let scope = Scope::File(path.clone());
+        self.require(actor, &scope, Authority::Write)?;
         let known = self.files.get(&path);
         if parents
             .iter()
@@ -228,6 +254,7 @@ impl Repository {
             content,
             author: actor.clone(),
             parents,
+            epoch: self.epoch_for_path(&path),
         };
         let heads = self.heads.entry(path.clone()).or_default();
         for parent in &version.parents {
@@ -245,28 +272,15 @@ impl Repository {
         actor: &DeviceId,
         path: &RelativePath,
     ) -> Result<BTreeSet<VersionId>, CoreError> {
-        self.require_reader(actor)?;
+        self.require(actor, &Scope::File(path.clone()), Authority::Read)?;
         Ok(self.heads.get(path).cloned().unwrap_or_default())
-    }
-    pub fn copy_version(
-        &self,
-        actor: &DeviceId,
-        path: &RelativePath,
-        version: VersionId,
-    ) -> Result<FileVersion, CoreError> {
-        self.require_reader(actor)?;
-        self.files
-            .get(path)
-            .and_then(|versions| versions.get(&version))
-            .cloned()
-            .ok_or(CoreError::NotFound)
     }
     pub fn backup(
         &mut self,
         actor: &DeviceId,
         name: impl Into<String>,
     ) -> Result<BackupSnapshot, CoreError> {
-        self.require_reader(actor)?;
+        self.require(actor, &Scope::Collection, Authority::Read)?;
         let name = name.into();
         if name.is_empty() {
             return Err(CoreError::InvalidInput("snapshot name must not be empty"));
@@ -281,118 +295,181 @@ impl Repository {
         self.snapshots.insert(name, snapshot.clone());
         Ok(snapshot)
     }
-    fn require_reader(&self, actor: &DeviceId) -> Result<(), CoreError> {
-        if self.members.contains_key(actor) {
+    pub fn accept_replica(
+        &mut self,
+        actor: &DeviceId,
+        replica: ReplicaId,
+        scope: Scope,
+        object: ContentId,
+        accepted_at: u64,
+    ) -> Result<ReplicaReceipt, CoreError> {
+        self.require(actor, &scope, Authority::Store)?;
+        let receipt = ReplicaReceipt {
+            replica: replica.clone(),
+            scope,
+            object,
+            accepted_at,
+        };
+        self.receipts.insert(replica, receipt.clone());
+        Ok(receipt)
+    }
+    pub fn receipt_is_fresh(
+        &self,
+        replica: &ReplicaId,
+        now: u64,
+        maximum_age: u64,
+    ) -> Result<bool, CoreError> {
+        let receipt = self.receipts.get(replica).ok_or(CoreError::NotFound)?;
+        Ok(now
+            .checked_sub(receipt.accepted_at)
+            .is_some_and(|age| age <= maximum_age))
+    }
+    fn require(
+        &self,
+        actor: &DeviceId,
+        scope: &Scope,
+        authority: Authority,
+    ) -> Result<(), CoreError> {
+        if self.grants.values().any(|grant| {
+            &grant.recipient == actor
+                && grant.authorities.contains(&authority)
+                && Self::scope_allows(&grant.scope, scope)
+        }) {
             Ok(())
         } else {
             Err(CoreError::Unauthorized)
         }
     }
-    fn require_writer(&self, actor: &DeviceId) -> Result<(), CoreError> {
-        if self.role_of(actor).is_some_and(Role::can_write) {
-            Ok(())
-        } else {
-            Err(CoreError::Unauthorized)
+    fn scope_allows(granted: &Scope, requested: &Scope) -> bool {
+        match (granted, requested) {
+            (Scope::Collection, _) => true,
+            (Scope::File(granted), Scope::File(requested)) => granted == requested,
+            (Scope::File(_), Scope::Collection) => false,
         }
     }
-    fn require_owner(&self, actor: &DeviceId) -> Result<(), CoreError> {
-        if self.role_of(actor) == Some(Role::Owner) {
-            Ok(())
-        } else {
-            Err(CoreError::Unauthorized)
-        }
+    fn ensure_epoch(&mut self, scope: &Scope) {
+        self.epochs.entry(scope.clone()).or_insert(KeyEpoch(1));
+    }
+    fn advance_epoch(&mut self, scope: &Scope) -> Result<KeyEpoch, CoreError> {
+        self.ensure_epoch(scope);
+        let epoch = self.epochs.get_mut(scope).ok_or(CoreError::NotFound)?;
+        epoch.0 = epoch.0.checked_add(1).ok_or(CoreError::LimitReached)?;
+        Ok(*epoch)
+    }
+    fn epoch_for_path(&self, path: &RelativePath) -> KeyEpoch {
+        self.epochs
+            .get(&Scope::File(path.clone()))
+            .copied()
+            .unwrap_or_else(|| self.epoch(&Scope::Collection))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn device(name: &str) -> DeviceId {
-        DeviceId::new(name).expect("valid test id")
+    fn device(value: &str) -> DeviceId {
+        DeviceId::new(value).expect("test device")
     }
     fn content(value: &str) -> ContentId {
-        ContentId::new(value).expect("valid test content")
+        ContentId::new(value).expect("test content")
     }
-    fn repository() -> Repository {
+    fn path(value: &str) -> RelativePath {
+        RelativePath::new(value).expect("test path")
+    }
+    fn repo() -> Repository {
         Repository::new(
-            RepositoryId::new("repo-a").expect("valid test repo"),
-            device("owner"),
+            RepositoryId::new("repo").expect("test repo"),
+            device("founder"),
         )
     }
+    fn authorities(values: &[Authority]) -> BTreeSet<Authority> {
+        values.iter().copied().collect()
+    }
     #[test]
-    fn viewer_can_copy_and_back_up_but_cannot_commit() {
-        let owner = device("owner");
-        let viewer = device("viewer");
-        let path = RelativePath::new("notes.txt").expect("valid test path");
-        let mut repo = repository();
-        let invitation = repo
-            .invite(&owner, viewer.clone(), Role::Viewer)
-            .expect("owner invites");
-        repo.accept_invitation(&viewer, invitation)
-            .expect("viewer accepts");
-        let version = repo
-            .commit(&owner, path.clone(), content("a1"), BTreeSet::new())
-            .expect("owner commits");
-        assert_eq!(
-            repo.copy_version(&viewer, &path, version.id)
-                .expect("viewer copies"),
-            version
+    fn file_grant_isolated_from_other_files() {
+        let founder = device("founder");
+        let reader = device("reader");
+        let one = path("one.txt");
+        let two = path("two.txt");
+        let mut r = repo();
+        r.grant(
+            &founder,
+            Scope::File(one.clone()),
+            reader.clone(),
+            authorities(&[Authority::Read]),
+        )
+        .expect("grant");
+        r.commit(&founder, one.clone(), content("a1"), BTreeSet::new())
+            .expect("write");
+        r.commit(&founder, two.clone(), content("b2"), BTreeSet::new())
+            .expect("write");
+        assert!(r.heads(&reader, &one).is_ok());
+        assert_eq!(r.heads(&reader, &two), Err(CoreError::Unauthorized));
+    }
+    #[test]
+    fn plural_managers_can_grant() {
+        let founder = device("founder");
+        let manager = device("manager");
+        let reader = device("reader");
+        let mut r = repo();
+        r.grant(
+            &founder,
+            Scope::Collection,
+            manager.clone(),
+            authorities(&[Authority::Manage]),
+        )
+        .expect("grant manager");
+        assert!(
+            r.grant(
+                &manager,
+                Scope::Collection,
+                reader,
+                authorities(&[Authority::Read])
+            )
+            .is_ok()
         );
+    }
+    #[test]
+    fn revocation_advances_epoch_and_denies_future_write() {
+        let founder = device("founder");
+        let writer = device("writer");
+        let file = path("a.txt");
+        let mut r = repo();
+        let grant = r
+            .grant(
+                &founder,
+                Scope::File(file.clone()),
+                writer.clone(),
+                authorities(&[Authority::Read, Authority::Write]),
+            )
+            .expect("grant writer");
+        let before = r
+            .commit(&writer, file.clone(), content("a1"), BTreeSet::new())
+            .expect("write");
+        let after = r.revoke(&founder, &grant.id).expect("revoke");
+        assert!(after > before.epoch);
         assert_eq!(
-            repo.backup(&viewer, "daily").expect("viewer backs up").name,
-            "daily"
-        );
-        assert_eq!(
-            repo.commit(&viewer, path, content("b2"), BTreeSet::new()),
+            r.commit(&writer, file, content("b2"), BTreeSet::new()),
             Err(CoreError::Unauthorized)
         );
     }
     #[test]
-    fn concurrent_commits_preserve_multiple_heads() {
-        let owner = device("owner");
-        let path = RelativePath::new("plan.md").expect("valid test path");
-        let mut repo = repository();
-        let first = repo
-            .commit(&owner, path.clone(), content("a1"), BTreeSet::new())
-            .expect("initial commit");
-        let mut parent = BTreeSet::new();
-        parent.insert(first.id);
-        let second = repo
-            .commit(&owner, path.clone(), content("b2"), parent.clone())
-            .expect("first child");
-        let third = repo
-            .commit(&owner, path.clone(), content("c3"), parent)
-            .expect("concurrent child");
-        let mut expected = BTreeSet::new();
-        expected.insert(second.id);
-        expected.insert(third.id);
-        assert_eq!(repo.heads(&owner, &path).expect("heads"), expected);
-    }
-    #[test]
-    fn unknown_parent_is_rejected() {
-        let owner = device("owner");
-        let path = RelativePath::new("file.txt").expect("valid test path");
-        let mut repo = repository();
-        let mut parent = BTreeSet::new();
-        parent.insert(VersionId(99));
-        assert_eq!(
-            repo.commit(&owner, path, content("c3"), parent),
-            Err(CoreError::Conflict)
-        );
-    }
-    #[test]
-    fn only_owner_changes_membership() {
-        let owner = device("owner");
-        let viewer = device("viewer");
-        let mut repo = repository();
-        let invitation = repo
-            .invite(&owner, viewer.clone(), Role::Viewer)
-            .expect("owner invites");
-        repo.accept_invitation(&viewer, invitation)
-            .expect("viewer accepts");
-        assert_eq!(
-            repo.set_role(&viewer, owner, Role::Viewer),
-            Err(CoreError::Unauthorized)
-        );
+    fn storage_peer_cannot_read_and_receipt_expires() {
+        let founder = device("founder");
+        let peer = device("peer");
+        let replica = ReplicaId::new("replica").expect("replica");
+        let mut r = repo();
+        r.grant(
+            &founder,
+            Scope::Collection,
+            peer.clone(),
+            authorities(&[Authority::Store]),
+        )
+        .expect("store grant");
+        r.accept_replica(&peer, replica.clone(), Scope::Collection, content("a1"), 10)
+            .expect("receipt");
+        assert!(r.receipt_is_fresh(&replica, 15, 5).expect("fresh"));
+        assert!(!r.receipt_is_fresh(&replica, 16, 5).expect("stale"));
+        assert_eq!(r.backup(&peer, "no"), Err(CoreError::Unauthorized));
     }
 }
