@@ -4,10 +4,11 @@ Plaza FS is a decentralized, self-hosted file storage and sync system. It is ins
 Syncthing (device-to-device sync, no central server) and by the everyday experience of
 Google Drive (folders, versions, sharing), but the data stays on your machines.
 
-Status: **implementation phase**. Requirements, architecture, and protocol are in
-[docs/](docs/index.md); the Rust library is a Linux-core prototype with scoped capability
-grants, key epochs, encrypted replica-target records, crash-safe local repository state, and a
-presentation-free local daemon API boundary. Unix-socket RPC and the CLI remain in progress.
+Status: **two-peer folder-sync MVP**. Requirements, architecture, and protocol are in
+[docs/](docs/index.md); the Rust library has scoped capability and persistence prototypes plus a
+working Linux command-line path for manually paired Iroh peers to synchronize one folder. The
+MVP has encrypted transport and plaintext working trees. It is not yet secure encrypted storage,
+a complete sharing implementation, or a general replacement for Syncthing.
 
 ## Platform tiers
 
@@ -49,21 +50,47 @@ Rust 1.90+ (edition 2024), `uv` for the docs validator, no system dependencies y
 
 ## Prototype CLI
 
-`plaza` is a local CLI over the persisted daemon boundary. It currently records opaque content
-identifiers rather than reading filesystem bytes, and does not yet perform peer transport or
-restore bytes from a snapshot.
+`plaza` synchronizes one configured local folder with one manually paired Iroh peer. It reads
+and verifies regular-file bytes, preserves concurrent edits as conflict copies, and persists the
+last synchronized base under the folder's `.plaza/` directory.
+
+This is a bounded demonstration, not a production service:
+
+* both devices must manually exchange their node addresses and add each other before syncing;
+* `serve` accepts one session and then exits;
+* each file is limited to 256 KiB and an entire request or response is limited to 1 MiB;
+* deletion, rename, permissions, symlinks, sparse files, encrypted-at-rest objects, dynamic
+  grants, storage-only backup, and restore are not implemented.
+
+The receiver must be running `serve` in another terminal. The following uses shell variables
+only to preserve each JSON node address as one command-line argument:
 
 ```sh
-store_dir=$(mktemp -d)
-cargo run --bin plaza -- init "$store_dir" demo founder
-cargo run --bin plaza -- commit "$store_dir" founder note.txt a1
-cargo run --bin plaza -- grant-read "$store_dir" founder viewer note.txt
-cargo run --bin plaza -- heads "$store_dir" viewer note.txt
-cargo run --bin plaza -- backup "$store_dir" founder daily
+first_state=$(mktemp -d)
+second_state=$(mktemp -d)
+first_folder=$(mktemp -d)
+second_folder=$(mktemp -d)
+printf 'from first\n' > "$first_folder/first.txt"
+printf 'from second\n' > "$second_folder/second.txt"
+
+cargo run --bin plaza -- init "$first_state" demo "$first_folder"
+cargo run --bin plaza -- init "$second_state" demo "$second_folder"
+first_address=$(cargo run --quiet --bin plaza -- identity "$first_state")
+second_address=$(cargo run --quiet --bin plaza -- identity "$second_state")
+cargo run --bin plaza -- peer-add "$first_state" "$second_address"
+cargo run --bin plaza -- peer-add "$second_state" "$first_address"
+
+# Terminal two:
+cargo run --bin plaza -- serve "$second_state"
+# Terminal one, while terminal two is serving:
+cargo run --bin plaza -- sync "$first_state" "$second_address"
+
+cargo run --bin plaza -- status "$first_state"
 ```
 
-Each mutating command atomically saves the repository state. `grant-read` is file-scoped; the
-recipient can inspect only that file through this prototype interface.
+After the sync, both folders contain `first.txt` and `second.txt`. A conflicting concurrent edit
+is retained under a `.plaza-conflict-<peer>-<digest>` filename instead of silently overwriting a
+file.
 
 ## Contributing (agents and humans)
 

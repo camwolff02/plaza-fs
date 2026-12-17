@@ -1,6 +1,6 @@
 ---
 id: pf-ntem
-status: open
+status: in_progress
 deps: [pf-vu6q, pf-5ulf]
 links: []
 created: 2026-12-16T07:59:47Z
@@ -23,3 +23,7 @@ A documented CLI walkthrough creates two repositories or peers, synchronizes a f
 **2026-12-17T00:20:32Z**
 
 Added a local persisted prototype CLI. Peer synchronization, file-byte import, and restore remain required for ticket completion.
+
+**2026-12-17T01:53:58Z**
+
+Partial MVP delivered in commit 15e39da: documented init/identity/peer-add/serve/sync/status CLI transfers folder bytes over Iroh and preserves conflicts. Ticket remains open for scoped sharing, backup, and restore acceptance workflows.

@@ -108,6 +108,10 @@ The first implementation uses one request/response stream per transfer and retur
 readable failure to the initiating CLI. It reports whether Iroh used a direct or relayed path
 when the adapter can determine it.
 
+The implemented JSON profile limits a file to 256 KiB and an encoded request or response to
+1 MiB. This is a deliberate demonstrator bound, not a transfer architecture. Chunked streaming
+objects are required before increasing the supported file size.
+
 ### CLI and acceptance tests
 
 The MVP commands are:

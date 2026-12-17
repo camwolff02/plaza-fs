@@ -2,6 +2,10 @@
 
 ## 2026-12-17
 
+- **Regeneration**: Documented the implemented Iroh-backed two-peer CLI workflow, conflict
+  behavior, transport security boundary, and demonstrator size limits for tickets `pf-orop` and
+  `pf-ntem`.
+
 - **Creation**: Added ADR-0007 and the Protocol v1 MVP profile for a bounded two-peer Iroh
   folder-sync vertical slice under ticket `pf-mdjy`.
 
