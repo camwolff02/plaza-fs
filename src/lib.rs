@@ -6,6 +6,7 @@
 pub mod daemon;
 pub mod folder_sync;
 pub mod mvp;
+pub mod observability;
 pub mod transport;
 
 use std::collections::{BTreeMap, BTreeSet};

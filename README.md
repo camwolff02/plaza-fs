@@ -42,6 +42,7 @@ scripts/
   okf_validate.py    OKF v0.3 bundle validator
 docs/                OKF v0.3 knowledge bundle (index.md, log.md, requirements, decisions,
                      research, glossary, conventions)
+apps/plaza-ui/       Tauri v2 and Svelte local control-plane demonstration
 src/                 Rust core prototype
 ```
 

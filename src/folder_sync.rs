@@ -110,6 +110,12 @@ pub enum ReconcileAction {
 }
 
 pub fn snapshot(root: &Path, max_file_bytes: u64) -> Result<FolderSnapshot, FolderError> {
+    let span = tracing::info_span!(
+        "plaza.snapshot",
+        files = tracing::field::Empty,
+        outcome = tracing::field::Empty
+    );
+    let _entered = span.enter();
     let metadata = fs::symlink_metadata(root)?;
     if metadata.file_type().is_symlink() || !metadata.is_dir() {
         return Err(FolderError::InvalidRoot);
@@ -117,7 +123,10 @@ pub fn snapshot(root: &Path, max_file_bytes: u64) -> Result<FolderSnapshot, Fold
     let mut entries = Vec::new();
     scan_directory(root, Path::new(""), max_file_bytes, &mut entries)?;
     entries.sort_by(|left, right| left.path.cmp(&right.path));
-    Ok(FolderSnapshot { entries })
+    let snapshot = FolderSnapshot { entries };
+    span.record("files", snapshot.entries.len());
+    span.record("outcome", "ok");
+    Ok(snapshot)
 }
 
 pub fn load_state(root: &Path) -> Result<FolderSyncState, FolderError> {

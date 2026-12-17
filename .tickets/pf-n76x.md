@@ -18,3 +18,9 @@ Add structured local tracing and test capture to the Rust MVP transport and sync
 
 Sync integration tests emit inspectable spans with aggregate outcomes and no sensitive fields; runtime logging is configurable locally; OTLP remains absent or explicit opt-in.
 
+
+## Notes
+
+**2026-12-17T05:47:13Z**
+
+Initial local tracing landed: private aggregate spans for sync, snapshot, and transport requests, local RUST_LOG subscriber, and test writer coverage. OTLP remains absent.

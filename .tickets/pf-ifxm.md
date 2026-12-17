@@ -18,3 +18,9 @@ Build a thin local Tauri v2 shell over the shared Rust MVP facade: device identi
 
 A documented shell builds with reproducible TypeScript checks and does not own authorization, sync state, or transport logic.
 
+
+## Notes
+
+**2026-12-17T05:47:13Z**
+
+Initial Tauri v2 plus Svelte shell scaffolded in apps/plaza-ui. Type-check and web build pass; native Linux package build is blocked by missing GLib/WebKitGTK development packages.

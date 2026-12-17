@@ -122,6 +122,12 @@ impl IrohTransport {
         address: EndpointAddr,
         payload: Vec<u8>,
     ) -> Result<Vec<u8>, TransportError> {
+        let span = tracing::info_span!(
+            "plaza.transport.request",
+            payload_bytes = payload.len(),
+            outcome = tracing::field::Empty
+        );
+        let _entered = span.enter();
         if payload.len() > MAX_FRAME_BYTES {
             return Err(TransportError::LimitExceeded);
         }
@@ -162,6 +168,7 @@ impl IrohTransport {
         if !response.accepted {
             return Err(TransportError::Unauthorized);
         }
+        span.record("outcome", "ok");
         Ok(response.payload)
     }
 

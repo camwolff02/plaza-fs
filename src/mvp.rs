@@ -121,6 +121,8 @@ pub async fn serve_once(state_dir: PathBuf) -> Result<(), MvpError> {
 }
 
 pub async fn synchronize(state_dir: PathBuf, address: &str) -> Result<(), MvpError> {
+    let span = tracing::info_span!("plaza.sync", outcome = tracing::field::Empty);
+    let _entered = span.enter();
     let config = load_config(&state_dir)?;
     let request = encode_request(&config.folder)?;
     let transport = open_transport(state_dir.clone(), &config).await?;
@@ -134,13 +136,15 @@ pub async fn synchronize(state_dir: PathBuf, address: &str) -> Result<(), MvpErr
     let response: SyncResponse =
         serde_json::from_slice(&response).map_err(|error| MvpError(error.to_string()))?;
     let config = load_config(&state_dir)?;
-    apply_remote(
+    let result = apply_remote(
         &config.folder,
         &response.base,
         &response.snapshot,
         response.files,
         &remote_id,
-    )
+    );
+    span.record("outcome", if result.is_ok() { "ok" } else { "error" });
+    result
 }
 
 pub fn status(state_dir: &Path) -> Result<MvpStatus, MvpError> {
