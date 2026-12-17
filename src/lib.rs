@@ -4,6 +4,7 @@
 //! this deterministic capability model.
 
 pub mod daemon;
+pub mod folder_sync;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
@@ -97,6 +98,9 @@ impl ContentId {
             ));
         }
         Ok(Self(value))
+    }
+    pub fn as_str(&self) -> &str {
+        &self.0
     }
 }
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
