@@ -193,6 +193,8 @@ pub fn install_received(
     replace: bool,
 ) -> Result<(), FolderError> {
     validate_root(root)?;
+    let destination = canonical_relative(destination)?;
+    let _ = canonical_relative(&expected.path)?;
     let received_size = u64::try_from(bytes.len()).map_err(|_| FolderError::FileTooLarge)?;
     if received_size != expected.size {
         return Err(FolderError::SizeMismatch);
@@ -200,7 +202,7 @@ pub fn install_received(
     if digest(bytes)? != expected.content {
         return Err(FolderError::DigestMismatch);
     }
-    let destination_path = rooted_path(root, destination)?;
+    let destination_path = rooted_path(root, &destination)?;
     let parent = destination_path.parent().ok_or(FolderError::InvalidPath)?;
     ensure_directory_chain(root, parent)?;
     if !replace && destination_path.exists() {
@@ -341,11 +343,12 @@ fn validate_root(root: &Path) -> Result<(), FolderError> {
 
 fn rooted_path(root: &Path, relative: &RelativePath) -> Result<PathBuf, FolderError> {
     validate_root(root)?;
-    let candidate = root.join(relative.as_str());
-    if !candidate.starts_with(root) {
-        return Err(FolderError::InvalidPath);
-    }
-    Ok(candidate)
+    let relative = canonical_relative(relative)?;
+    Ok(root.join(relative.as_str()))
+}
+
+fn canonical_relative(path: &RelativePath) -> Result<RelativePath, FolderError> {
+    RelativePath::new(path.as_str().to_owned()).map_err(|_| FolderError::InvalidPath)
 }
 
 fn ensure_directory(directory: &Path) -> Result<(), FolderError> {
@@ -529,6 +532,24 @@ mod tests {
         );
         fs::remove_dir_all(root).expect("cleanup root");
         fs::remove_dir_all(source_root).expect("cleanup source");
+    }
+
+    #[test]
+    fn receive_rejects_traversal_and_absolute_paths_deserialized_from_json() {
+        let root = temp_root("malicious-path");
+        let destination = RelativePath::new("safe.txt").expect("destination");
+        for path in ["../outside.txt", "/outside.txt", "./outside.txt", ""] {
+            let encoded = format!(
+                "{{\"path\":\"{path}\",\"content\":\"a\",\"size\":0,\"modified_at_nanos\":0}}"
+            );
+            let expected: SnapshotEntry = serde_json::from_str(&encoded).expect("deserialize");
+            assert_eq!(
+                install_received(&root, &destination, &expected, b"", true),
+                Err(FolderError::InvalidPath)
+            );
+        }
+        assert!(!root.join("safe.txt").exists());
+        fs::remove_dir_all(root).expect("cleanup");
     }
 
     #[cfg(unix)]
