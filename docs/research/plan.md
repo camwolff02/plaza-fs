@@ -45,6 +45,10 @@ before the web, and web findings are recorded as cited concepts. The sketch proj
 | `pf-itry` | Agent-scale source control | Done: [programmable data layer](decentralized-programmable-data-layer.md), verdict: adapt/ignore. | agent workspace and projection boundary |
 | `pf-vgu2` | Realtime replicated documents | Done: [programmable data layer](decentralized-programmable-data-layer.md), verdict: adapt/evaluate. | typed-object layer |
 | `pf-k99r` | Database models | Done: [programmable data layer](decentralized-programmable-data-layer.md), verdict: adapt/inspire/ignore. | projection adapter boundary |
+| `pf-dynq` | File-first publishing and local trust | Done: [file-first data, local trust, agent context, and streams](file-first-trust-agent-search-and-streams.md), verdict: adapt/inspire. | portable artifacts, publishing, and optional attestations |
+| `pf-q7js` | Agent context and interoperability | Done: [file-first data, local trust, agent context, and streams](file-first-trust-agent-search-and-streams.md), verdict: adapt/defer. | local agent-context adapter |
+| `pf-nhas` | Discovery, search, and streams | Done: [file-first data, local trust, agent context, and streams](file-first-trust-agent-search-and-streams.md), verdict: inspire/adapt/defer. | discovery and stream-extension boundary |
+| `pf-fr1l` | Cross-cutting direction | Done: [file-first data, local trust, agent context, and streams](file-first-trust-agent-search-and-streams.md), verdict: adapt/defer. | core-versus-extension boundary |
 
 # Exit criteria
 

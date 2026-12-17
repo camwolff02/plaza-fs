@@ -1,5 +1,11 @@
 # Log
 
+## 2026-12-17
+
+- **Creation**: Added a cited direction study covering file-first artifacts, local trust,
+  agent context, privacy-aware discovery, and streams for tickets `pf-dynq`, `pf-q7js`,
+  `pf-nhas`, and `pf-fr1l`.
+
 ## 2026-12-15
 
 - **Regeneration**: Added the persisted daemon API and prototype CLI walkthrough for ticket

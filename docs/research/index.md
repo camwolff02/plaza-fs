@@ -30,3 +30,6 @@ Findings from the research phase (epic `pf-vru5`), one cited concept per topic.
   libp2p against Plaza's direct-first, relay-fallback transport contract.
 * [A decentralized programmable data layer](decentralized-programmable-data-layer.md) -
   agent workspaces, typed realtime documents, and rebuildable application projections.
+* [File-first data, local trust, agent context, and streams](file-first-trust-agent-search-and-streams.md)
+  - boundaries between Plaza's durable core and optional publishing, trust, agent, discovery,
+  and stream extensions.
