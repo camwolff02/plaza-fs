@@ -2,6 +2,10 @@
 
 ## 2026-12-15
 
+- **Regeneration**: Added the persisted daemon API and prototype CLI walkthrough for ticket
+  `pf-5ulf`.
+- **Regeneration**: Fixed JSON persistence of file-scoped key epochs and added regression
+  coverage for ticket `pf-13qc`.
 - **Creation**: Added crash-safe local repository persistence with immutable version manifests
   and rebuildable derived heads indexes for ticket `pf-vu6q`.
 - **Creation**: Added the cited programmable-data-layer trade study for agent workflows,

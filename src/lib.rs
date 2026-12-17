@@ -161,6 +161,72 @@ pub struct Repository {
     next_version: u64,
     next_grant: u64,
 }
+
+#[derive(Deserialize, Serialize)]
+struct StoredEpoch {
+    scope: Scope,
+    epoch: KeyEpoch,
+}
+
+#[derive(Deserialize, Serialize)]
+struct StoredRepository {
+    id: RepositoryId,
+    grants: BTreeMap<GrantId, CapabilityGrant>,
+    epochs: Vec<StoredEpoch>,
+    files: BTreeMap<RelativePath, BTreeMap<VersionId, FileVersion>>,
+    heads: BTreeMap<RelativePath, BTreeSet<VersionId>>,
+    snapshots: BTreeMap<String, BackupSnapshot>,
+    receipts: BTreeMap<ReplicaId, ReplicaReceipt>,
+    next_version: u64,
+    next_grant: u64,
+}
+impl From<&Repository> for StoredRepository {
+    fn from(repository: &Repository) -> Self {
+        let epochs = repository
+            .epochs
+            .iter()
+            .map(|(scope, epoch)| StoredEpoch {
+                scope: scope.clone(),
+                epoch: *epoch,
+            })
+            .collect();
+        Self {
+            id: repository.id.clone(),
+            grants: repository.grants.clone(),
+            epochs,
+            files: repository.files.clone(),
+            heads: repository.heads.clone(),
+            snapshots: repository.snapshots.clone(),
+            receipts: repository.receipts.clone(),
+            next_version: repository.next_version,
+            next_grant: repository.next_grant,
+        }
+    }
+}
+impl TryFrom<StoredRepository> for Repository {
+    type Error = StoreError;
+
+    fn try_from(stored: StoredRepository) -> Result<Self, Self::Error> {
+        let mut epochs = BTreeMap::new();
+        for entry in stored.epochs {
+            if epochs.insert(entry.scope, entry.epoch).is_some() {
+                return Err(StoreError::Invalid("duplicate epoch scope"));
+            }
+        }
+        Ok(Self {
+            id: stored.id,
+            grants: stored.grants,
+            epochs,
+            files: stored.files,
+            heads: stored.heads,
+            snapshots: stored.snapshots,
+            receipts: stored.receipts,
+            next_version: stored.next_version,
+            next_grant: stored.next_grant,
+        })
+    }
+}
+
 impl Repository {
     pub fn new(id: RepositoryId, founder: DeviceId) -> Self {
         let mut grants = BTreeMap::new();
@@ -426,7 +492,7 @@ impl RepositoryStore {
     }
     pub fn save(&self, repository: &Repository) -> Result<(), StoreError> {
         fs::create_dir_all(self.manifests_dir())?;
-        let encoded = serde_json::to_vec(repository)?;
+        let encoded = serde_json::to_vec(&StoredRepository::from(repository))?;
         self.atomic_write(self.state_path(), &encoded)?;
         for versions in repository.files.values() {
             for version in versions.values() {
@@ -440,7 +506,8 @@ impl RepositoryStore {
     }
     pub fn load(&self) -> Result<Repository, StoreError> {
         let bytes = fs::read(self.state_path())?;
-        let mut repository: Repository = serde_json::from_slice(&bytes)?;
+        let stored: StoredRepository = serde_json::from_slice(&bytes)?;
+        let mut repository = Repository::try_from(stored)?;
         repository.rebuild_heads()?;
         Ok(repository)
     }
@@ -592,6 +659,25 @@ mod tests {
         fs::write(store.index_path(), b"invalid derived index").expect("corrupt index");
         let loaded = store.load().expect("load authoritative state");
         assert_eq!(loaded.heads(&founder, &file).expect("heads").len(), 1);
+    }
+    #[test]
+    fn state_with_file_scoped_epoch_survives_restart() {
+        let founder = device("founder");
+        let reader = device("reader");
+        let file = path("shared.txt");
+        let mut repository = repo();
+        repository
+            .grant(
+                &founder,
+                Scope::File(file.clone()),
+                reader,
+                authorities(&[Authority::Read]),
+            )
+            .expect("grant");
+        let store = store();
+        store.save(&repository).expect("save file scoped state");
+        let loaded = store.load().expect("load file scoped state");
+        assert_eq!(loaded.epoch(&Scope::File(file)).get(), 1);
     }
     #[test]
     fn malformed_authoritative_state_is_rejected() {

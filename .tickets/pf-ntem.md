@@ -17,3 +17,9 @@ Provide a local CLI over the daemon or persisted core for repository initializat
 
 A documented CLI walkthrough creates two repositories or peers, synchronizes a file, performs a scoped share, creates a backup, and restores it through integration tests.
 
+
+## Notes
+
+**2026-12-17T00:20:32Z**
+
+Added a local persisted prototype CLI. Peer synchronization, file-byte import, and restore remain required for ticket completion.

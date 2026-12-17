@@ -47,6 +47,24 @@ scripts/check     # the gate: validates docs/ (OKF v0.3), then fmt, clippy, test
 
 Rust 1.90+ (edition 2024), `uv` for the docs validator, no system dependencies yet.
 
+## Prototype CLI
+
+`plaza` is a local CLI over the persisted daemon boundary. It currently records opaque content
+identifiers rather than reading filesystem bytes, and does not yet perform peer transport or
+restore bytes from a snapshot.
+
+```sh
+store_dir=$(mktemp -d)
+cargo run --bin plaza -- init "$store_dir" demo founder
+cargo run --bin plaza -- commit "$store_dir" founder note.txt a1
+cargo run --bin plaza -- grant-read "$store_dir" founder viewer note.txt
+cargo run --bin plaza -- heads "$store_dir" viewer note.txt
+cargo run --bin plaza -- backup "$store_dir" founder daily
+```
+
+Each mutating command atomically saves the repository state. `grant-read` is file-scoped; the
+recipient can inspect only that file through this prototype interface.
+
 ## Contributing (agents and humans)
 
 One ticket per change (`scripts/tk create`), the gate before claiming done

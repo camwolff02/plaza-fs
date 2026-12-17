@@ -1,6 +1,6 @@
 ---
 id: pf-13qc
-status: open
+status: closed
 deps: []
 links: []
 created: 2026-12-17T00:18:22Z
@@ -17,3 +17,9 @@ RepositoryStore JSON serialization fails when key epochs include a file scope be
 
 Saving and reloading repositories with file-scoped grants succeeds, and a regression test covers the encoded epoch map.
 
+
+## Notes
+
+**2026-12-17T00:20:32Z**
+
+Stored key epochs as a JSON array rather than a map, with a file-scope persistence regression test.
