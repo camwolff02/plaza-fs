@@ -14,3 +14,5 @@ Design and process decisions that still constrain the work, one concept each.
   Plaza application protocol, and Iroh-backed QUIC transport
 * [ADR-0006](adr-0006-scoped-capabilities-and-replica-targets.md) - Architecture: scoped
   capabilities, future-access revocation, and encrypted storage-only replicas
+* [ADR-0007](adr-0007-two-peer-folder-sync-mvp.md) - two-peer folder-sync MVP with explicit
+  security and filesystem exclusions

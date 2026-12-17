@@ -2,6 +2,9 @@
 
 ## 2026-12-17
 
+- **Creation**: Added ADR-0007 and the Protocol v1 MVP profile for a bounded two-peer Iroh
+  folder-sync vertical slice under ticket `pf-mdjy`.
+
 - **Creation**: Added a cited direction study covering file-first artifacts, local trust,
   agent context, privacy-aware discovery, and streams for tickets `pf-dynq`, `pf-q7js`,
   `pf-nhas`, and `pf-fr1l`.
