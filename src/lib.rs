@@ -5,6 +5,7 @@
 
 pub mod daemon;
 pub mod folder_sync;
+pub mod transport;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
