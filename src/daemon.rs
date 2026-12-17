@@ -6,7 +6,7 @@
 
 use crate::{
     Authority, BackupSnapshot, CapabilityGrant, ContentId, CoreError, DeviceId, FileVersion,
-    RelativePath, Repository, Scope, VersionId,
+    RelativePath, Repository, RepositoryStore, Scope, StoreError, VersionId,
 };
 use std::collections::BTreeSet;
 
@@ -22,6 +22,14 @@ impl Daemon {
 
     pub fn repository(&self) -> &Repository {
         &self.repository
+    }
+
+    pub fn open(store: &RepositoryStore) -> Result<Self, StoreError> {
+        Ok(Self::new(store.load()?))
+    }
+
+    pub fn save(&self, store: &RepositoryStore) -> Result<(), StoreError> {
+        store.save(&self.repository)
     }
 
     pub fn commit(
@@ -51,6 +59,14 @@ impl Daemon {
     ) -> Result<BackupSnapshot, CoreError> {
         self.repository.backup(actor, name)
     }
+
+    pub fn heads(
+        &self,
+        actor: &DeviceId,
+        path: &RelativePath,
+    ) -> Result<BTreeSet<VersionId>, CoreError> {
+        self.repository.heads(actor, path)
+    }
 }
 
 #[cfg(test)]
@@ -68,6 +84,16 @@ mod tests {
 
     fn path(value: &str) -> RelativePath {
         RelativePath::new(value).expect("test path")
+    }
+
+    fn store() -> RepositoryStore {
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock after epoch")
+            .as_nanos();
+        RepositoryStore::new(std::env::temp_dir().join(format!("plaza-daemon-test-{nonce}")))
     }
 
     #[test]
@@ -95,6 +121,29 @@ mod tests {
         assert_eq!(
             daemon.commit(&reader, path("note.txt"), content("b2"), BTreeSet::new()),
             Err(CoreError::Unauthorized)
+        );
+    }
+
+    #[test]
+    fn persisted_daemon_reopens_authorized_state() {
+        let founder = device("founder");
+        let store = store();
+        let mut daemon = Daemon::new(Repository::new(
+            RepositoryId::new("repo").expect("test repository"),
+            founder.clone(),
+        ));
+        daemon
+            .commit(&founder, path("note.txt"), content("a1"), BTreeSet::new())
+            .expect("commit");
+        daemon.save(&store).expect("save");
+        let reopened = Daemon::open(&store).expect("open");
+        assert!(
+            reopened
+                .heads(&founder, &path("note.txt"))
+                .expect("heads")
+                .iter()
+                .next()
+                .is_some()
         );
     }
 }
