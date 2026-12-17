@@ -10,13 +10,19 @@ working Linux command-line path for manually paired Iroh peers to synchronize on
 MVP has encrypted transport and plaintext working trees. It is not yet secure encrypted storage,
 a complete sharing implementation, or a general replacement for Syncthing.
 
-## Platform tiers
+## Platform support
 
-| Tier | Platform | Notes |
+| Platform | Current MVP status | What is still required |
 |---|---|---|
-| 1 (first-class) | Linux | Primary development target |
-| 2 | macOS, Android | Full support, tested |
-| 3 | Windows, iOS | Best effort, documented gaps allowed |
+| Linux | Verified command-line two-peer sync. | Persistent daemon, larger transfers, and production sharing. |
+| macOS | Rust library and `mvp` facade are intended for a native shell, but no macOS build ran in this Linux workspace. | Native build and network test, then an app or File Provider adapter. |
+| Android | Rust library and `mvp` facade are intended for a native shell, but no Android build ran in this workspace. | Android NDK build, Kotlin/JNI binding, storage permissions, and WorkManager or foreground-service lifecycle adapter. |
+| Windows, iOS | Not started. | Platform adapters and validation. |
+
+The shared `plaza_fs::mvp` module owns configuration, pairing, identity, one-session service,
+synchronization, and status operations. A native shell can call it without invoking the CLI.
+The shell, not the Rust core, decides how to schedule it. Mobile shells must use a visible or
+resumable job instead of assuming a continuously running daemon.
 
 ## Repository layout
 

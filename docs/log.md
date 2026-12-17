@@ -2,6 +2,10 @@
 
 ## 2026-12-17
 
+- **Regeneration**: Exposed the bounded MVP workflow as a platform-neutral Rust facade and
+  documented the verified Linux state plus macOS and Android native-build blockers for ticket
+  `pf-2svn`.
+
 - **Regeneration**: Documented the implemented Iroh-backed two-peer CLI workflow, conflict
   behavior, transport security boundary, and demonstrator size limits for tickets `pf-orop` and
   `pf-ntem`.

@@ -4,7 +4,7 @@ title: "ADR-0007: Two-peer encrypted folder-sync MVP"
 description: "A deliberately narrow vertical slice from local folders through Iroh peer transfer, conflict preservation, and CLI control."
 tags: [decision, mvp, sync, filesystem, iroh, security]
 status: stable
-generated: { by: codex/gpt-5, at: "2026-12-17T01:19:08Z" }
+generated: { by: codex/gpt-5, at: "2026-12-17T02:34:00Z" }
 sources:
   - id: srs
     resource: ../requirements/srs.md
@@ -141,6 +141,9 @@ corrupted transfer.
   allowlist intentionally does not claim complete grant enforcement.
 * The implementation creates seams for a production object store and wire codec without
   blocking a usable two-peer command-line demonstration.
+* `plaza_fs::mvp` exposes the bounded sync workflow to a native macOS or Android shell without
+  requiring that shell to invoke the Linux-oriented CLI. The shell owns lifecycle, storage
+  permission, and background-work policy.
 
 [^srs]: [Software Requirements Specification: Plaza FS](../requirements/srs.md)
 [^protocol]: [Plaza Protocol v1](../protocol/v1.md)
