@@ -2,6 +2,9 @@
 
 ## 2026-12-17
 
+- **Creation**: Added cited UI, native-filesystem, observability, self-hosted app, and Supernote
+  findings for tickets `pf-yh5r`, `pf-enxw`, `pf-ay31`, `pf-d7nb`, `pf-nklr`, and `pf-tvow`.
+
 - **Regeneration**: Exposed the bounded MVP workflow as a platform-neutral Rust facade and
   documented the verified Linux state plus macOS and Android native-build blockers for ticket
   `pf-2svn`.

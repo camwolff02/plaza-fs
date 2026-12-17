@@ -49,6 +49,12 @@ before the web, and web findings are recorded as cited concepts. The sketch proj
 | `pf-q7js` | Agent context and interoperability | Done: [file-first data, local trust, agent context, and streams](file-first-trust-agent-search-and-streams.md), verdict: adapt/defer. | local agent-context adapter |
 | `pf-nhas` | Discovery, search, and streams | Done: [file-first data, local trust, agent context, and streams](file-first-trust-agent-search-and-streams.md), verdict: inspire/adapt/defer. | discovery and stream-extension boundary |
 | `pf-fr1l` | Cross-cutting direction | Done: [file-first data, local trust, agent context, and streams](file-first-trust-agent-search-and-streams.md), verdict: adapt/defer. | core-versus-extension boundary |
+| `pf-yh5r` | Tauri shell standards | Done: [shells, native files, observability, and file-first apps](ui-platform-observability-and-file-first-apps.md), verdict: adopt. | shell toolchain and security |
+| `pf-enxw` | Native filesystem integration | Done: [shells, native files, observability, and file-first apps](ui-platform-observability-and-file-first-apps.md), verdict: adapt/ignore. | sync-root and adapter boundary |
+| `pf-ay31` | Self-hosted file-first apps | Done: [shells, native files, observability, and file-first apps](ui-platform-observability-and-file-first-apps.md), verdict: inspire/adapt. | app projection boundary |
+| `pf-d7nb` | UI framework trade study | Done: [shells, native files, observability, and file-first apps](ui-platform-observability-and-file-first-apps.md), verdict: adopt. | Tauri plus Svelte choice |
+| `pf-nklr` | Observability | Done: [shells, native files, observability, and file-first apps](ui-platform-observability-and-file-first-apps.md), verdict: adopt/defer. | tracing and OTLP boundary |
+| `pf-tvow` | Supernote Nomad | Done: [shells, native files, observability, and file-first apps](ui-platform-observability-and-file-first-apps.md), verdict: adapt. | E-Ink Android test path |
 
 # Exit criteria
 

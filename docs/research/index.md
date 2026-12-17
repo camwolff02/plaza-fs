@@ -33,3 +33,5 @@ Findings from the research phase (epic `pf-vru5`), one cited concept per topic.
 * [File-first data, local trust, agent context, and streams](file-first-trust-agent-search-and-streams.md)
   - boundaries between Plaza's durable core and optional publishing, trust, agent, discovery,
   and stream extensions.
+* [Plaza shells, native files, observability, and file-first apps](ui-platform-observability-and-file-first-apps.md)
+  - Tauri shell selection, native-filesystem limits, private diagnostics, and app projections.
