@@ -35,3 +35,7 @@ Revised the source-build installer to build the native Tauri binary and install 
 **2026-12-18T01:45:33Z**
 
 2026-12-18: source installer smoke-tested from a fresh local clone into /tmp; it built the frontend and native binary and installed a launcher. No GUI was launched.
+
+**2026-12-18T03:03:25Z**
+
+2026-12-18: adding terminal-clickable devenv setup link with a plain URL fallback for terminals without OSC 8 support.

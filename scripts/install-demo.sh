@@ -9,7 +9,9 @@ readonly plaza_bin_dir="${XDG_BIN_HOME:-$HOME/.local/bin}"
 readonly plaza_system="$(uname -s)"
 
 if ! command -v devenv >/dev/null 2>&1; then
-  printf '%s\n' "devenv is required. Install Nix and devenv first: https://devenv.sh/getting-started/" >&2
+  printf '%s\n' "devenv is required. Install Nix and devenv first:" >&2
+  printf '\033]8;;https://devenv.sh/getting-started/\033\\%s\033]8;;\033\\\n' \
+    "https://devenv.sh/getting-started/" >&2
   exit 1
 fi
 if ! command -v git >/dev/null 2>&1; then
