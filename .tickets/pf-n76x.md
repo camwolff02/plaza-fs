@@ -1,6 +1,6 @@
 ---
 id: pf-n76x
-status: in_progress
+status: closed
 deps: []
 links: []
 created: 2026-12-17T05:37:40Z
@@ -24,3 +24,7 @@ Sync integration tests emit inspectable spans with aggregate outcomes and no sen
 **2026-12-17T05:47:13Z**
 
 Initial local tracing landed: private aggregate spans for sync, snapshot, and transport requests, local RUST_LOG subscriber, and test writer coverage. OTLP remains absent.
+
+**2026-12-18T01:24:46Z**
+
+2026-12-18: wiring existing local tracing into the desktop app and surfacing a local diagnostic location.

@@ -25,6 +25,8 @@ pub struct MvpConfig {
     pub repository_id: String,
     pub folder: PathBuf,
     pub allowed_peers: BTreeSet<String>,
+    #[serde(default)]
+    pub peer_addresses: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -33,6 +35,20 @@ pub struct MvpStatus {
     pub folder: PathBuf,
     pub files: usize,
     pub peers: usize,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MvpPeer {
+    pub device_id: String,
+    pub address: String,
+}
+
+/// A receiver which remains reachable until its owner closes it.
+///
+/// Native shells own its lifetime and may serve one request at a time in a task.
+pub struct Receiver {
+    transport: IrohTransport,
+    folder: PathBuf,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -89,6 +105,7 @@ pub fn initialize(
             repository_id,
             folder,
             allowed_peers: BTreeSet::new(),
+            peer_addresses: BTreeMap::new(),
         },
     )
 }
@@ -104,19 +121,63 @@ pub async fn identity(state_dir: PathBuf) -> Result<String, MvpError> {
 pub fn add_peer(state_dir: &Path, address: &str) -> Result<(), MvpError> {
     let endpoint = IrohTransport::parse_node_address(address).map_err(transport_error)?;
     let mut config = load_config(state_dir)?;
-    config.allowed_peers.insert(endpoint.id.to_string());
+    let device_id = endpoint.id.to_string();
+    config.allowed_peers.insert(device_id.clone());
+    config.peer_addresses.insert(device_id, address.to_owned());
     save_config(state_dir, &config)
 }
 
-pub async fn serve_once(state_dir: PathBuf) -> Result<(), MvpError> {
+pub fn paired_peers(state_dir: &Path) -> Result<Vec<MvpPeer>, MvpError> {
+    let config = load_config(state_dir)?;
+    Ok(config
+        .peer_addresses
+        .into_iter()
+        .map(|(device_id, address)| MvpPeer { device_id, address })
+        .collect())
+}
+
+pub fn set_folder(state_dir: &Path, folder: PathBuf) -> Result<(), MvpError> {
+    if !fs::metadata(&folder)
+        .map_err(|error| MvpError(error.to_string()))?
+        .is_dir()
+    {
+        return Err(MvpError("folder must be an existing directory".to_owned()));
+    }
+    let mut config = load_config(state_dir)?;
+    config.folder = folder;
+    save_config(state_dir, &config)
+}
+
+pub async fn receiver(state_dir: PathBuf) -> Result<Receiver, MvpError> {
     let config = load_config(&state_dir)?;
     let transport = open_transport(state_dir, &config).await?;
-    let folder = config.folder;
-    let result = transport
-        .serve_once(|request| handle_sync(&folder, request))
-        .await
-        .map_err(transport_error);
-    transport.close().await;
+    Ok(Receiver {
+        transport,
+        folder: config.folder,
+    })
+}
+
+impl Receiver {
+    pub fn address(&self) -> Result<String, MvpError> {
+        self.transport.node_address().map_err(transport_error)
+    }
+
+    pub async fn serve_once(&self) -> Result<(), MvpError> {
+        self.transport
+            .serve_once(|request| handle_sync(&self.folder, request))
+            .await
+            .map_err(transport_error)
+    }
+
+    pub async fn close(&self) {
+        self.transport.close().await;
+    }
+}
+
+pub async fn serve_once(state_dir: PathBuf) -> Result<(), MvpError> {
+    let receiver = receiver(state_dir).await?;
+    let result = receiver.serve_once().await;
+    receiver.close().await;
     result
 }
 
@@ -335,5 +396,41 @@ mod tests {
         assert_eq!(current.folder, folder);
         fs::remove_dir_all(state).expect("cleanup state");
         fs::remove_dir_all(folder).expect("cleanup folder");
+    }
+
+    #[test]
+    fn native_shell_can_remember_peer_addresses_and_change_its_folder() {
+        let state = temporary_directory("pair-state");
+        let first_folder = temporary_directory("first-folder");
+        let second_folder = temporary_directory("second-folder");
+        initialize(&state, "repository".to_owned(), first_folder.clone()).expect("initialize");
+        let device_id = "device".to_owned();
+        let address = "remembered-address".to_owned();
+        let mut addresses = BTreeMap::new();
+        addresses.insert(device_id.clone(), address.clone());
+        let mut allowed_peers = BTreeSet::new();
+        allowed_peers.insert(device_id.clone());
+        save_config(
+            &state,
+            &MvpConfig {
+                repository_id: "repository".to_owned(),
+                folder: second_folder.clone(),
+                allowed_peers,
+                peer_addresses: addresses,
+            },
+        )
+        .expect("save peer");
+        set_folder(&state, second_folder.clone()).expect("change folder");
+        assert_eq!(
+            status(&state).expect("status").folder,
+            second_folder.clone()
+        );
+        assert_eq!(
+            paired_peers(&state).expect("peers"),
+            vec![MvpPeer { device_id, address }]
+        );
+        fs::remove_dir_all(state).expect("cleanup state");
+        fs::remove_dir_all(first_folder).expect("cleanup first folder");
+        fs::remove_dir_all(second_folder).expect("cleanup folder");
     }
 }

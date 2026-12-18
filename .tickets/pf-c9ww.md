@@ -23,3 +23,11 @@ A documented, versioned installer obtains a verified release artifact or provide
 **2026-12-18T01:06:35Z**
 
 Revised the source-build installer to build the native Tauri binary and install a local launcher that re-enters the checked-out devenv shell. Shell syntax validates. End-to-end install from a fresh public checkout remains to be smoke-tested.
+
+**2026-12-18T01:24:46Z**
+
+2026-12-18: validating fresh-checkout installer and native package workflow for the desktop smoke test.
+
+**2026-12-18T01:38:28Z**
+
+2026-12-18: devenv plaza-package produced verified local Debian and RPM bundles. Fresh remote curl-pipe-sh installation remains unverified in this worktree.

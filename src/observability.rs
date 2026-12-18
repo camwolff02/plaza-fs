@@ -2,6 +2,9 @@
 //!
 //! This module deliberately has no network exporter. Set `RUST_LOG` to choose local verbosity.
 
+use std::fs::OpenOptions;
+use std::io::Write;
+use std::path::Path;
 use tracing_subscriber::EnvFilter;
 
 /// Installs a human-readable local subscriber once for command-line or shell processes.
@@ -10,6 +13,16 @@ use tracing_subscriber::EnvFilter;
 pub fn init_local() {
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
     let _ = tracing_subscriber::fmt().with_env_filter(filter).try_init();
+}
+
+/// Records a small, local-only desktop diagnostic without file names or user content.
+pub fn append_desktop_diagnostic(path: &Path, message: &str) -> Result<(), String> {
+    let mut file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .map_err(|error| error.to_string())?;
+    writeln!(file, "{message}").map_err(|error| error.to_string())
 }
 
 #[cfg(test)]

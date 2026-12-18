@@ -1,7 +1,8 @@
 use plaza_fs::mvp;
 use serde::Serialize;
 use std::path::PathBuf;
-use tauri::{AppHandle, Manager};
+use std::sync::{Arc, Mutex};
+use tauri::{AppHandle, Manager, State};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -10,10 +11,31 @@ struct UiStatus {
     folder: String,
     files: usize,
     peers: usize,
+    receiving: bool,
+    diagnostics_path: String,
 }
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UiPeer {
+    device_id: String,
+    address: String,
+}
+
+#[derive(Default)]
+struct ReceiverState(Mutex<Option<Arc<mvp::Receiver>>>);
 
 fn state_dir(app: &AppHandle) -> Result<PathBuf, String> {
     app.path().app_data_dir().map_err(|error| error.to_string())
+}
+
+fn diagnostics_path(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(state_dir(app)?.join("diagnostics.log"))
+}
+
+fn default_folder(app: &AppHandle) -> Result<PathBuf, String> {
+    let documents = app.path().document_dir().map_err(|error| error.to_string())?;
+    Ok(documents.join("Plaza"))
 }
 
 fn ensure_demo(app: &AppHandle) -> Result<PathBuf, String> {
@@ -21,14 +43,22 @@ fn ensure_demo(app: &AppHandle) -> Result<PathBuf, String> {
     if mvp::status(&state).is_ok() {
         return Ok(state);
     }
-    let folder = state.join("Plaza Demo");
+    let folder = default_folder(app)?;
     std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
-    mvp::initialize(&state, "plaza-demo".to_owned(), folder).map_err(|error| error.to_string())?;
+    mvp::initialize(&state, "plaza-mvp".to_owned(), folder).map_err(|error| error.to_string())?;
     Ok(state)
 }
 
+fn receiver_is_running(receiver: &ReceiverState) -> Result<bool, String> {
+    receiver
+        .0
+        .lock()
+        .map(|current| current.is_some())
+        .map_err(|error| error.to_string())
+}
+
 #[tauri::command]
-fn status(app: AppHandle) -> Result<UiStatus, String> {
+fn status(app: AppHandle, receiver: State<'_, ReceiverState>) -> Result<UiStatus, String> {
     let state = ensure_demo(&app)?;
     let status = mvp::status(&state).map_err(|error| error.to_string())?;
     Ok(UiStatus {
@@ -36,14 +66,40 @@ fn status(app: AppHandle) -> Result<UiStatus, String> {
         folder: status.folder.display().to_string(),
         files: status.files,
         peers: status.peers,
+        receiving: receiver_is_running(&receiver)?,
+        diagnostics_path: diagnostics_path(&app)?.display().to_string(),
     })
 }
 
 #[tauri::command]
-async fn identity(app: AppHandle) -> Result<String, String> {
-    mvp::identity(ensure_demo(&app)?)
-        .await
-        .map_err(|error| error.to_string())
+fn select_folder(app: AppHandle, folder: String) -> Result<(), String> {
+    mvp::set_folder(&ensure_demo(&app)?, PathBuf::from(folder)).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+async fn receiver_start(app: AppHandle, receiver: State<'_, ReceiverState>) -> Result<String, String> {
+    let next = Arc::new(mvp::receiver(ensure_demo(&app)?).await.map_err(|error| error.to_string())?);
+    let address = next.address().map_err(|error| error.to_string())?;
+    let previous = receiver
+        .0
+        .lock()
+        .map_err(|error| error.to_string())?
+        .replace(next.clone());
+    if let Some(previous) = previous {
+        previous.close().await;
+    }
+    tauri::async_runtime::spawn(async move {
+        loop {
+            if next.serve_once().await.is_err() {
+                break;
+            }
+        }
+    });
+    plaza_fs::observability::append_desktop_diagnostic(
+        &diagnostics_path(&app)?,
+        "receiver started",
+    )?;
+    Ok(address)
 }
 
 #[tauri::command]
@@ -52,18 +108,51 @@ fn add_peer(app: AppHandle, address: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn sync_now(app: AppHandle, address: String) -> Result<(), String> {
-    mvp::synchronize(ensure_demo(&app)?, &address)
-        .await
+fn peers(app: AppHandle) -> Result<Vec<UiPeer>, String> {
+    mvp::paired_peers(&ensure_demo(&app)?)
+        .map(|peers| {
+            peers
+                .into_iter()
+                .map(|peer| UiPeer {
+                    device_id: peer.device_id,
+                    address: peer.address,
+                })
+                .collect()
+        })
         .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+async fn sync_now(app: AppHandle, address: String) -> Result<(), String> {
+    let state = ensure_demo(&app)?;
+    let result = mvp::synchronize(state, &address)
+        .await
+        .map_err(|error| error.to_string());
+    let outcome = if result.is_ok() { "sync completed" } else { "sync failed" };
+    plaza_fs::observability::append_desktop_diagnostic(&diagnostics_path(&app)?, outcome)?;
+    result
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .manage(ReceiverState::default())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            plaza_fs::observability::init_local();
+            let path = diagnostics_path(app.handle()).map_err(|error| error.to_string())?;
+            plaza_fs::observability::append_desktop_diagnostic(&path, "Plaza desktop app started")
+                .map_err(|error| error.to_string())?;
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
-            status, identity, add_peer, sync_now
+            status,
+            select_folder,
+            receiver_start,
+            add_peer,
+            peers,
+            sync_now
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

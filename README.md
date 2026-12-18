@@ -14,7 +14,7 @@ a complete sharing implementation, or a general replacement for Syncthing.
 
 | Platform | Current MVP status | What is still required |
 |---|---|---|
-| Linux | Verified command-line two-peer sync. | Persistent daemon, larger transfers, and production sharing. |
+| Linux | Native Tauri package builds in devenv; UI pairing and bounded two-peer sync are locally tested. | A real two-PC smoke test remains required. |
 | macOS | Rust library and `mvp` facade are intended for a native shell, but no macOS build ran in this Linux workspace. | Native build and network test, then an app or File Provider adapter. |
 | Android | Rust library and `mvp` facade are intended for a native shell, but no Android build ran in this workspace. | Android NDK build, Kotlin/JNI binding, storage permissions, and WorkManager or foreground-service lifecycle adapter. |
 | Windows, iOS | Not started. | Platform adapters and validation. |
@@ -69,6 +69,30 @@ curl -fsSL https://raw.githubusercontent.com/camwolff02/plaza-fs/main/scripts/in
 Review the script before piping it to a shell. It requires Nix, devenv, and Git, clones the
 public repository, and builds the currently selected `PLAZA_REF` (default `main`). Signed release
 artifacts and checksum verification remain future release work.
+
+## Two-PC UI smoke test
+
+After installing the package on both Linux PCs, use the Plaza app only:
+
+1. Launch Plaza on each PC. The first launch creates and displays `Documents/Plaza`; use
+   **Choose folder** to select an existing folder instead.
+2. On each PC choose **Ready to receive**, then copy its pairing address.
+3. On PC A paste PC B's address under **Pair a device** and choose **Add device**. Repeat in
+   the other direction on PC B. Mutual pairing is required by this MVP.
+4. Put a small regular file, at most 256 KiB, in either selected folder. Leave Plaza open on
+   the receiving PC.
+5. On the other PC choose the paired device under **Sync now**, then choose **Sync now**.
+   Refreshing the app shows the resulting file count. Concurrent edits are retained as
+   `.plaza-conflict-...` copies instead of being overwritten.
+
+The app has no system service, proxy, domain, Docker, Tailscale, or mesh-VPN prerequisite.
+It uses Iroh connectivity while both apps are open. Local diagnostics, with no default remote
+export, are shown in the app.
+
+Current MVP limits: one selected root; manual sync only; mutual allowlisting; regular files
+only; 256 KiB per file and 1 MiB per request or response. Delete propagation, rename handling,
+permissions, symlinks, sparse files, encrypted-at-rest storage, sharing, backup, and realtime
+sync are not implemented.
 
 ## Prototype CLI
 

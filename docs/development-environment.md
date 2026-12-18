@@ -4,7 +4,7 @@ title: "Reproducible development environment"
 description: "How Plaza FS uses devenv to provide its Rust, TypeScript, and Tauri toolchain across supported developer machines."
 tags: [development, devenv, nix, tauri]
 status: draft
-generated: { by: codex/gpt-5, at: "2026-12-18T00:00:00Z" }
+generated: { by: codex/gpt-5, at: "2026-12-18T02:00:00Z" }
 sources:
   - id: devenv-start
     resource: https://devenv.sh/getting-started/
@@ -67,10 +67,14 @@ developer shell once release artifacts exist.
 
 `scripts/install-demo.sh` is a source-build installer for the current demonstration. It clones a
 public revision, runs `plaza-setup` and builds the native Tauri binary inside devenv, then
-installs a local launcher that re-enters that pinned project shell. `plaza-package` additionally
-produces Debian and RPM host packages. The installer is suitable for a test machine that already
-has Nix, devenv, and Git. It is not a signed-release installer: users must review it before
-using the documented `curl | sh` invocation.
+installs a local launcher that re-enters that pinned project shell. `plaza-package` builds the
+host's Debian and RPM artifacts. The installer is suitable for a Linux smoke-test machine that
+already has Nix, devenv, and Git. It is not a signed-release installer: users must review it
+before using the documented `curl | sh` invocation.
+
+The installed application does not require a system service, reverse proxy, domain, Docker, or
+mesh VPN. A two-PC test still requires both desktop applications to remain open while using the
+manual Sync now action; the bounded MVP has no background synchronization.
 
 [^devenv-start]: [Getting Started](https://devenv.sh/getting-started/)
 [^devenv-rust]: [Rust](https://devenv.sh/languages/rust/)

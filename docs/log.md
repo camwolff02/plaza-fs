@@ -1,5 +1,10 @@
 # Log
 
+## 2026-12-18
+
+- **Regeneration**: Documented the tested Linux Tauri UI build and the bounded two-PC
+  application workflow for tickets `pf-ifxm`, `pf-0633`, `pf-n76x`, and `pf-c9ww`.
+
 ## 2026-12-17
 
 - **Creation**: Added the project devenv contract and documented Nix-provided Linux Tauri
