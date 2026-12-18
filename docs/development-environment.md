@@ -4,7 +4,7 @@ title: "Reproducible development environment"
 description: "How Plaza FS uses devenv to provide its Rust, TypeScript, and Tauri toolchain across supported developer machines."
 tags: [development, devenv, nix, tauri]
 status: draft
-generated: { by: codex/gpt-5, at: "2026-12-18T03:00:00Z" }
+generated: { by: lumo, at: "2026-12-18T06:10:00Z" }
 sources:
   - id: devenv-start
     resource: https://devenv.sh/getting-started/
@@ -70,6 +70,32 @@ machine-wide maintenance action rather than a normal project command.[^nix-store
 
 Analysis: the end-user installer is a distinct distribution concern and must not require a
 developer shell once release artifacts exist.
+
+## Temporary development channel
+
+A development-only build flavor and update channel exist for multi-platform iteration. They
+are temporary scaffolding (tickets pf-oirg and pf-gz91) and are retired when distribution and
+telemetry move onto Plaza's own architecture; release builds compile without any of it.
+
+* `plaza-dev` builds the UI and the `plaza-dev` publishing tool with the `dev-channel` cargo
+  feature.
+* `plaza-dev-build` builds a dev-flavored `Plaza.app` on macOS (the `dev-channel` feature is
+  passed to the Tauri build).
+* `plaza-dev-run` runs the Tauri shell in development mode with the channel enabled.
+* `scripts/dev-keygen.sh` creates an ed25519 signing key at `~/.config/plaza/dev-channel.key`
+  (0600, never committed) and prints the public key.
+* `scripts/dev-publish.sh --version <v>` builds the frontend, bundles it, signs a manifest, and
+  writes `dist/dev-channel/` (`manifest.json`, `bundle.json`, optional `backend.bin`). Serve that
+  directory over HTTP and point a dev install at it.
+
+A dev install exposes a **Development channel (temporary)** panel: pinned endpoint, pinned
+public key, auto-flash toggle, Check for update, Flash update, Reload frontend, and Roll back.
+The manifest signature is verified with the pinned key before anything is applied, every
+artifact digest and size is checked against the manifest, and a failed or corrupt update leaves
+the previous frontend and backend runnable. A flashed frontend is served from the `plazadev://`
+custom protocol; the window title gains a `(dev)` suffix. In the Svelte UI the panel requests
+`dev_status`, which exists only in the dev-flavored Rust build, so a production build of the
+same UI simply hides the panel.
 
 ## Demonstration installation
 

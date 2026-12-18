@@ -11,3 +11,15 @@ serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+base64 = { version = "0.22", optional = true }
+ed25519-dalek = { version = "3", default-features = false, optional = true }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2"], optional = true }
+
+[features]
+dev-channel = ["dep:base64", "dep:ed25519-dalek", "dep:reqwest"]
+
+
+[[bin]]
+name = "plaza-dev"
+path = "src/bin/plaza-dev.rs"
+required-features = ["dev-channel"]
