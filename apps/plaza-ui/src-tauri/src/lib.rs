@@ -139,6 +139,8 @@ async fn sync_now(app: AppHandle, address: String) -> Result<(), String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(all(feature = "otel-export", debug_assertions))]
+    let telemetry = tauri::async_runtime::block_on(async { plaza_fs::telemetry::init_from_env() });
     let builder = tauri::Builder::default()
         .manage(ReceiverState::default())
         .plugin(tauri_plugin_opener::init())
@@ -168,6 +170,7 @@ pub fn run() {
         });
     let builder = builder
         .setup(|app| {
+            #[cfg(not(all(feature = "otel-export", debug_assertions)))]
             plaza_fs::observability::init_local();
             let path = diagnostics_path(app.handle()).map_err(|error| error.to_string())?;
             plaza_fs::observability::append_desktop_diagnostic(&path, "Plaza desktop app started")
@@ -217,6 +220,8 @@ pub fn run() {
             .run(tauri::generate_context!())
             .expect("error while running tauri application");
     }
+    #[cfg(all(feature = "otel-export", debug_assertions))]
+    if let Some(telemetry) = telemetry { telemetry.shutdown(); }
 }
 
 #[cfg(feature = "dev-channel")]

@@ -99,6 +99,17 @@ fn encode_request(root: &Path) -> Result<Vec<u8>, String> {
         files: wire_files(root, &snapshot)?,
         snapshot,
     };
+    #[cfg(feature = "otel-export")]
+    plaza_fs::telemetry_metrics::metrics()
+        .bytes_transferred_total
+        .record(
+            request
+                .files
+                .iter()
+                .map(|file| u64::try_from(file.bytes.len()).unwrap_or(u64::MAX))
+                .fold(0, u64::saturating_add),
+            &[],
+        );
     let bytes = serde_json::to_vec(&request).map_err(|error| error.to_string())?;
     if bytes.len() > MAX_FRAME_BYTES {
         return Err("MVP sync request exceeds the 1 MiB frame limit".to_owned());
@@ -121,6 +132,10 @@ fn apply_remote(
     remote_device_id: &str,
 ) -> Result<(), String> {
     let local = snapshot(root, MAX_FILE_BYTES).map_err(|error| error.to_string())?;
+    let apply_span = tracing::info_span!(target: "plaza_fs::cli", "plaza.apply");
+    let _entered = apply_span.enter();
+    #[cfg(feature = "otel-export")]
+    let (mut installed, mut conflicts) = (0_u64, 0_u64);
     let files = files_by_path(files);
     for action in
         reconcile(base, &local, remote, remote_device_id).map_err(|error| error.to_string())?
@@ -128,6 +143,10 @@ fn apply_remote(
         match action {
             ReconcileAction::Upload { .. } => {}
             ReconcileAction::Download { path, entry } => {
+                #[cfg(feature = "otel-export")]
+                {
+                    installed = installed.saturating_add(1);
+                }
                 let file = files
                     .get(path.as_str())
                     .ok_or_else(|| format!("missing remote bytes for {}", path.as_str()))?;
@@ -139,6 +158,13 @@ fn apply_remote(
                 entry,
                 ..
             } => {
+                #[cfg(feature = "otel-export")]
+                {
+                    installed = installed.saturating_add(1);
+                    conflicts = conflicts.saturating_add(1);
+                }
+                let conflict_span = tracing::info_span!(target: "plaza_fs::cli", "plaza.conflict");
+                let _entered = conflict_span.enter();
                 let file = files
                     .get(entry.path.as_str())
                     .ok_or_else(|| format!("missing remote bytes for {}", entry.path.as_str()))?;
@@ -146,6 +172,15 @@ fn apply_remote(
                     .map_err(|error| error.to_string())?;
             }
         }
+    }
+    #[cfg(feature = "otel-export")]
+    {
+        plaza_fs::telemetry_metrics::metrics()
+            .files_synced_total
+            .record(installed, &[]);
+        plaza_fs::telemetry_metrics::metrics()
+            .conflicts_preserved_total
+            .record(conflicts, &[]);
     }
     let final_snapshot = snapshot(root, MAX_FILE_BYTES).map_err(|error| error.to_string())?;
     save_state(
@@ -175,6 +210,22 @@ fn handle_sync(root: &Path, request: TransportRequest) -> Result<Vec<u8>, Transp
         files: wire_files(root, &local_before).map_err(transport_error)?,
         snapshot: local_before,
     };
+    #[cfg(feature = "otel-export")]
+    {
+        plaza_fs::telemetry_metrics::metrics()
+            .bytes_transferred_total
+            .record(
+                response
+                    .files
+                    .iter()
+                    .map(|file| u64::try_from(file.bytes.len()).unwrap_or(u64::MAX))
+                    .fold(0, u64::saturating_add),
+                &[],
+            );
+        plaza_fs::telemetry_metrics::metrics()
+            .files_synced_total
+            .record(u64::try_from(response.files.len()).unwrap_or(u64::MAX), &[]);
+    }
     let bytes =
         serde_json::to_vec(&response).map_err(|error| TransportError::Json(error.to_string()))?;
     if bytes.len() > MAX_FRAME_BYTES {
@@ -208,6 +259,28 @@ async fn serve(state_dir: PathBuf) -> Result<String, String> {
 }
 
 async fn synchronize(state_dir: PathBuf, address: String) -> Result<String, String> {
+    use tracing::Instrument as _;
+    #[cfg(feature = "otel-export")]
+    let started = std::time::Instant::now();
+    let span = tracing::info_span!(target: "plaza_fs::cli", "plaza.sync", operation = "sync", outcome = tracing::field::Empty);
+    let result = synchronize_inner(state_dir, address)
+        .instrument(span.clone())
+        .await;
+    span.record("outcome", if result.is_ok() { "ok" } else { "error" });
+    #[cfg(feature = "otel-export")]
+    {
+        plaza_fs::telemetry::record_sync_result(result.is_ok());
+        plaza_fs::telemetry_metrics::metrics().sync_duration.record(
+            started.elapsed().as_secs_f64(),
+            &[plaza_fs::telemetry_metrics::outcome_attribute(
+                if result.is_ok() { "ok" } else { "error" },
+            )],
+        );
+    }
+    result
+}
+
+async fn synchronize_inner(state_dir: PathBuf, address: String) -> Result<String, String> {
     let config = load_config(&state_dir)?;
     let request = encode_request(&config.folder)?;
     let transport = IrohTransport::open(TransportConfig {
@@ -313,13 +386,20 @@ async fn run(mut arguments: impl Iterator<Item = String>) -> Result<String, Stri
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
-    match run(std::env::args().skip(1)).await {
+    #[cfg(all(feature = "otel-export", debug_assertions))]
+    let telemetry = plaza_fs::telemetry::init_from_env();
+    let result = match run(std::env::args().skip(1)).await {
         Ok(output) => {
             println!("{output}");
             Ok(())
         }
         Err(error) => Err(error.into()),
+    };
+    #[cfg(all(feature = "otel-export", debug_assertions))]
+    if let Some(telemetry) = telemetry {
+        telemetry.shutdown();
     }
+    result
 }
 
 #[cfg(test)]

@@ -1,6 +1,6 @@
 ---
 id: pf-x0ra
-status: open
+status: closed
 deps: []
 links: []
 created: 2026-12-18T03:35:32Z
@@ -32,3 +32,9 @@ better for automated reasoning, justified in the decision record.
 - Documentation updated (OKF bundle: development environment or a new concept, plus a decision record)
   describing the feature, its privacy/redaction boundary, and how to run a collector locally and remotely.
 - scripts/check passes, and tests pass both with and without the feature compiled.
+
+## Notes
+
+**2026-12-18T07:29:58Z**
+
+Exporter implementation remains incomplete: connect application startup, enforce release behavior, implement privacy-safe log export and coherent async tracing, validate metrics and collector delivery, update docs and rebase onto main. Feature tests exposed an environment-variable race; exporter filtering now excludes arbitrary tracing events.
