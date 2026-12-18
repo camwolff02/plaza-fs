@@ -1,6 +1,6 @@
 ---
 id: pf-cotw
-status: in_progress
+status: closed
 deps: []
 links: []
 created: 2026-12-18T00:15:23Z
@@ -27,3 +27,7 @@ Host evaluation reached devenv's pinned nixpkgs patch build but stopped on disk 
 **2026-12-18T00:45:44Z**
 
 Configured the public devenv cache at the Nix daemon level and verified it is active. The exact locked devenv-nixpkgs patch is not available as a substitute, so local construction still needs more than the current 411 MiB free on /.
+
+**2026-12-18T01:06:35Z**
+
+Validated on Linux after configuring the public devenv cache: devenv shell exposes Rust, pnpm, pkg-config, GTK, WebKitGTK, and XZ; plaza-setup and plaza-check pass; plaza-package produces Plaza_0.1.0_amd64.deb and Plaza-0.1.0-1.x86_64.rpm. AppImage remains intentionally outside this source-install path because linuxdeploy requires a conventional full GUI runtime closure.

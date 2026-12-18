@@ -26,16 +26,23 @@ fi
 (
   cd "$plaza_root"
   devenv shell -- plaza-setup
-  devenv shell -- plaza-package
+  devenv shell -- cargo build --release --manifest-path apps/plaza-ui/src-tauri/Cargo.toml
 )
 
-plaza_appimage="$(find "$plaza_root/apps/plaza-ui/src-tauri/target/release/bundle" -type f -name '*.AppImage' -print -quit)"
-if [ -z "$plaza_appimage" ]; then
-  printf '%s\n' "No AppImage was produced. See the project build output for supported bundle formats." >&2
+plaza_binary="$plaza_root/apps/plaza-ui/src-tauri/target/release/plaza-ui"
+if [ ! -x "$plaza_binary" ]; then
+  printf '%s\n' "The Plaza native binary was not produced." >&2
   exit 1
 fi
 
 mkdir -p "$plaza_bin_dir"
-install -m 0755 "$plaza_appimage" "$plaza_bin_dir/plaza"
+{
+  printf '%s\n' '#!/usr/bin/env bash'
+  printf '%s\n' 'set -euo pipefail'
+  printf 'readonly plaza_root=%q\n' "$plaza_root"
+  printf '%s\n' 'cd "$plaza_root"'
+  printf '%s\n' 'exec devenv shell -- "$plaza_root/apps/plaza-ui/src-tauri/target/release/plaza-ui" "$@"'
+} > "$plaza_bin_dir/plaza"
+chmod 0755 "$plaza_bin_dir/plaza"
 printf 'Installed Plaza to %s\n' "$plaza_bin_dir/plaza"
 printf '%s\n' "Add $plaza_bin_dir to PATH, then run: plaza"

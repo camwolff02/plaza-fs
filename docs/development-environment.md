@@ -44,9 +44,10 @@ plaza-check
 ```
 
 The project environment provides Rust, Node.js, pnpm, uv, cargo-tauri, and Linux Tauri build
-dependencies. Linux uses Nix-provided GLib, GTK, WebKitGTK, librsvg, libsoup, OpenSSL, and
-pkg-config instead of distribution package installation. macOS and Android still require their
-vendor SDKs before native packages can be built.
+dependencies. Linux uses Nix-provided GLib, GTK, WebKitGTK, librsvg, libsoup, OpenSSL, XZ, and
+pkg-config instead of distribution package installation. The shell exposes those runtime
+libraries to the native Tauri bundler without relying on distribution-library paths. macOS and
+Android still require their vendor SDKs before native packages can be built.
 
 If a shell evaluation reports that the Nix store has no free space, measure disk capacity before
 changing the project. Nix garbage collection deletes unreachable store paths, so it is a
@@ -65,10 +66,11 @@ developer shell once release artifacts exist.
 ## Demonstration installation
 
 `scripts/install-demo.sh` is a source-build installer for the current demonstration. It clones a
-public revision, runs `plaza-setup` and `plaza-package` inside devenv, then copies the generated
-AppImage to the user's local bin directory. It is suitable for a test machine that already has
-Nix, devenv, and Git. It is not a signed-release installer: users must review it before using
-the documented `curl | sh` invocation.
+public revision, runs `plaza-setup` and builds the native Tauri binary inside devenv, then
+installs a local launcher that re-enters that pinned project shell. `plaza-package` additionally
+produces Debian and RPM host packages. The installer is suitable for a test machine that already
+has Nix, devenv, and Git. It is not a signed-release installer: users must review it before
+using the documented `curl | sh` invocation.
 
 [^devenv-start]: [Getting Started](https://devenv.sh/getting-started/)
 [^devenv-rust]: [Rust](https://devenv.sh/languages/rust/)

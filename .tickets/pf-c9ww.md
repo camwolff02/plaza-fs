@@ -17,3 +17,9 @@ Package the backend and Tauri shell for an easy verified install on another comp
 
 A documented, versioned installer obtains a verified release artifact or provides a clear local-build fallback without requiring project-source knowledge.
 
+
+## Notes
+
+**2026-12-18T01:06:35Z**
+
+Revised the source-build installer to build the native Tauri binary and install a local launcher that re-enters the checked-out devenv shell. Shell syntax validates. End-to-end install from a fresh public checkout remains to be smoke-tested.

@@ -59,8 +59,8 @@ devenv on a machine, run `devenv shell`, `plaza-setup`, and `plaza-check`.
 
 ## Demo installation
 
-The current distribution path builds the Tauri AppImage inside devenv and installs it to the
-user's local bin directory, without a system package manager:
+The current distribution path builds the Tauri application inside devenv and installs a local
+launcher, without a system package manager:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/camwolff02/plaza-fs/main/scripts/install-demo.sh | sh
