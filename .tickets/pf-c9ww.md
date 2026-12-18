@@ -47,3 +47,11 @@ Revised the source-build installer to build the native Tauri binary and install 
 **2026-12-18T03:06:24Z**
 
 2026-12-18: replaced Bash-only %q launcher output with POSIX sh-safe single-quoted assignments; script validates under sh and bash.
+
+**2026-12-18T03:07:15Z**
+
+2026-12-18: user requested rerun durability after launcher fix. Adding safe validation for install directory and atomic launcher replacement.
+
+**2026-12-18T03:08:07Z**
+
+2026-12-18: installer now rejects unrelated/non-checkout paths and dirty checkouts before updating; launcher is written to a temporary file then atomically renamed. Shell syntax and full gate pass.
