@@ -31,3 +31,7 @@ Completed in commit fd95511: public platform-neutral mvp facade, documented Linu
 **2026-12-18T02:19:30Z**
 
 2026-12-18: Linux validation passed for conditional packaging, installer shell syntax, docs, gate, and UI checks. Native Apple Silicon app build is delegated to the new hosted macOS workflow and remains pending.
+
+**2026-12-18T02:21:04Z**
+
+2026-12-18: GitHub Actions run 50208537669 on macos-14 was cancelled before any step started. A rerun was also cancelled at scheduling. This is an Actions runner or repository policy blocker, not a native build result.

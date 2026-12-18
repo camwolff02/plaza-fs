@@ -23,3 +23,7 @@ A GitHub Actions macOS job runs the repository gate, UI checks, and builds a mac
 **2026-12-18T02:19:30Z**
 
 2026-12-18: workflow added for native Apple Silicon macOS gate, UI checks, and Plaza.app bundle build. It must run successfully after push before closure.
+
+**2026-12-18T02:21:04Z**
+
+2026-12-18: GitHub Actions run 50208537669 was cancelled before any step started; rerun also cancelled. Inspect repository Actions settings, hosted macOS runner access, or billing/queue policy before treating this workflow as validated.
