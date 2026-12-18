@@ -39,3 +39,11 @@ Revised the source-build installer to build the native Tauri binary and install 
 **2026-12-18T03:03:25Z**
 
 2026-12-18: adding terminal-clickable devenv setup link with a plain URL fallback for terminals without OSC 8 support.
+
+**2026-12-18T03:06:12Z**
+
+2026-12-18: user-reported curl | sh failed after successful build because POSIX sh printf does not support Bash %q. Fix launcher generation and retest with sh.
+
+**2026-12-18T03:06:24Z**
+
+2026-12-18: replaced Bash-only %q launcher output with POSIX sh-safe single-quoted assignments; script validates under sh and bash.

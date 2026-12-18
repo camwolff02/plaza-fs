@@ -49,13 +49,13 @@ fi
 
 mkdir -p "$plaza_bin_dir"
 {
-  printf '%s\n' '#!/usr/bin/env bash'
-  printf '%s\n' 'set -euo pipefail'
+  printf '%s\n' '#!/bin/sh'
+  printf '%s\n' 'set -eu'
   if [ "$plaza_system" = "Darwin" ]; then
-    printf 'readonly plaza_app=%q\n' "$plaza_launch_target"
+    printf 'plaza_app=%s\n' "$(printf '%s' "$plaza_launch_target" | sed "s/'/'\\\\''/g; s/^/'/; s/$/'/")"
     printf '%s\n' 'exec open "$plaza_app" --args "$@"'
   else
-    printf 'readonly plaza_root=%q\n' "$plaza_root"
+    printf 'plaza_root=%s\n' "$(printf '%s' "$plaza_root" | sed "s/'/'\\\\''/g; s/^/'/; s/$/'/")"
     printf '%s\n' 'cd "$plaza_root"'
     printf '%s\n' 'exec devenv shell -- "$plaza_root/apps/plaza-ui/src-tauri/target/release/plaza-ui" "$@"'
   fi
