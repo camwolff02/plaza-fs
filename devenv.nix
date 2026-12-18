@@ -26,6 +26,22 @@ in
 
   scripts = {
     plaza-setup.exec = "pnpm --dir apps/plaza-ui install --frozen-lockfile";
+    plaza-dev.exec = ''\
+      set -eu
+      pnpm --dir apps/plaza-ui build
+      cargo build --locked --features dev-channel --bin plaza-dev
+      echo "plaza-dev tool built; publish with scripts/dev-publish.sh --version <v> --frontend apps/plaza-ui/build"
+    '';
+    plaza-dev-build.exec = ''\
+      set -eu
+      pnpm --dir apps/plaza-ui build
+      pnpm --dir apps/plaza-ui tauri build --features dev-channel --bundles app
+      echo "Dev-flavoured Plaza.app built under apps/plaza-ui/src-tauri/target/release/bundle/macos/"
+    '';
+    plaza-dev-run.exec = ''\
+      set -eu
+      pnpm --dir apps/plaza-ui tauri dev --features dev-channel
+    '';
     plaza-check.exec = "scripts/check && pnpm --dir apps/plaza-ui check && pnpm --dir apps/plaza-ui build";
     plaza-ui.exec = "pnpm --dir apps/plaza-ui tauri dev";
     plaza-package.exec = ''

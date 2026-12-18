@@ -12,6 +12,7 @@
 
 use opentelemetry::global;
 use opentelemetry::trace::TracerProvider;
+use opentelemetry_appender_tracing::layer::OpenTelemetryTracingBridge;
 use opentelemetry_otlp::{Protocol, WithExportConfig};
 use opentelemetry_sdk::metrics::SdkMeterProvider;
 use opentelemetry_sdk::trace::SdkTracerProvider;
@@ -22,14 +23,12 @@ use tracing_subscriber::filter::filter_fn;
 use tracing_subscriber::prelude::*;
 
 /// Environment variable holding the OTLP collector endpoint, e.g. `http://host:4317`
-/// (gRPC) or `http://host:4318` (HTTP). Presence opts a feature-enabled build into
+/// (gRPC). Presence opts a feature-enabled debug build into
 /// streaming telemetry to that destination.
 pub const OTLP_ENDPOINT_ENV: &str = "PLAZA_OTEL_ENDPOINT";
 
 /// Service name reported in the telemetry resource. Contains no user-derived data.
 const SERVICE_NAME: &str = "plaza-fs";
-const DEFAULT_GRPC_PORT: u16 = 4317;
-const DEFAULT_HTTP_PORT: u16 = 4318;
 
 #[derive(Debug)]
 pub struct OtelGuards {
@@ -49,9 +48,7 @@ impl OtelGuards {
 
 fn protocol_from_scheme(endpoint: &str) -> Option<Protocol> {
     let lowered = endpoint.to_ascii_lowercase();
-    if lowered.starts_with("http://") {
-        Some(Protocol::Grpc)
-    } else if lowered.starts_with("https://") {
+    if lowered.starts_with("http://") || lowered.starts_with("https://") {
         Some(Protocol::Grpc)
     } else {
         None
@@ -83,6 +80,10 @@ fn endpoint_default_port(endpoint: &str) -> Option<String> {
 /// On any initialization failure this falls back to `crate::observability::init_local()`
 /// and returns `None`; telemetry problems must never crash the sync app.
 pub fn init_from_env() -> Option<OtelGuards> {
+    if !cfg!(debug_assertions) {
+        crate::observability::init_local();
+        return None;
+    }
     let endpoint = std::env::var(OTLP_ENDPOINT_ENV)
         .ok()
         .filter(|value| !value.trim().is_empty());
@@ -106,14 +107,6 @@ pub fn init_from_env() -> Option<OtelGuards> {
 
 fn init_otel(endpoint: &str) -> Result<OtelGuards, Box<dyn std::error::Error + Send + Sync>> {
     let protocol = protocol_from_scheme(endpoint).ok_or("PLAZA_OTEL_ENDPOINT must be http(s)")?;
-    let grpc_port = endpoint
-        .rsplit(':')
-        .next()
-        .and_then(|port| port.parse::<u16>().ok())
-        .unwrap_or(DEFAULT_GRPC_PORT);
-    let _ = grpc_port;
-    let _ = DEFAULT_HTTP_PORT;
-
     let resource = opentelemetry_sdk::Resource::builder_empty()
         .with_service_name(SERVICE_NAME)
         .build();
@@ -170,6 +163,12 @@ fn init_otel(endpoint: &str) -> Result<OtelGuards, Box<dyn std::error::Error + S
                 },
             )),
         )
+        .with(
+            OpenTelemetryTracingBridge::new(&logger_provider).with_filter(filter_fn(|metadata| {
+                metadata.is_event() && metadata.target() == "plaza_telemetry_safe"
+            })),
+        )
+        .with(tracing_subscriber::fmt::layer())
         .with(filter)
         .try_init();
 
@@ -183,7 +182,7 @@ fn init_otel(endpoint: &str) -> Result<OtelGuards, Box<dyn std::error::Error + S
 #[cfg(test)]
 mod tests {
     use super::*;
-    use opentelemetry::trace::{Span as _, Tracer as _, TracerProvider as _};
+    use opentelemetry::trace::{Span as _, Tracer as _};
     use opentelemetry_sdk::trace::in_memory_exporter::InMemorySpanExporterBuilder;
 
     #[test]

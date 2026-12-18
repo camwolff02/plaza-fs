@@ -313,13 +313,20 @@ async fn run(mut arguments: impl Iterator<Item = String>) -> Result<String, Stri
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
-    match run(std::env::args().skip(1)).await {
+    #[cfg(all(feature = "otel-export", debug_assertions))]
+    let telemetry = plaza_fs::telemetry::init_from_env();
+    let result = match run(std::env::args().skip(1)).await {
         Ok(output) => {
             println!("{output}");
             Ok(())
         }
         Err(error) => Err(error.into()),
+    };
+    #[cfg(all(feature = "otel-export", debug_assertions))]
+    if let Some(telemetry) = telemetry {
+        telemetry.shutdown();
     }
+    result
 }
 
 #[cfg(test)]

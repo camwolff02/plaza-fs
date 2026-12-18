@@ -1,6 +1,10 @@
 use plaza_fs::mvp;
 use serde::Serialize;
 use std::path::PathBuf;
+#[cfg(feature = "dev-channel")]
+mod dev_channel;
+#[cfg(feature = "dev-channel")]
+use dev_channel::DevState;
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Manager, State};
 
@@ -135,25 +139,152 @@ async fn sync_now(app: AppHandle, address: String) -> Result<(), String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    #[cfg(all(feature = "otel-export", debug_assertions))]
+    let telemetry = tauri::async_runtime::block_on(async { plaza_fs::telemetry::init_from_env() });
+    let builder = tauri::Builder::default()
         .manage(ReceiverState::default())
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_dialog::init());
+    #[cfg(feature = "dev-channel")]
+    let builder = builder
+        .manage(DevState::default())
+        .register_uri_scheme_protocol("plazadev", |context, request| {
+            let root = context
+                .app_handle()
+                .path()
+                .app_data_dir()
+                .map(|directory| directory.join("dev-channel"));
+            let path = request.uri().path().trim_start_matches('/').to_owned();
+            match root {
+                Ok(root) => match dev_channel::serve(&root, &path) {
+                    Some(bytes) => tauri::http::Response::builder()
+                        .header("content-type", content_type(&path))
+                        .body(bytes),
+                    None => tauri::http::Response::builder()
+                        .status(404)
+                        .body(Vec::new()),
+                },
+                Err(_) => tauri::http::Response::builder().status(500).body(Vec::new()),
+            }
+            .unwrap_or_else(|_| tauri::http::Response::new(Vec::new()))
+        });
+    let builder = builder
         .setup(|app| {
+            #[cfg(not(all(feature = "otel-export", debug_assertions)))]
             plaza_fs::observability::init_local();
             let path = diagnostics_path(app.handle()).map_err(|error| error.to_string())?;
             plaza_fs::observability::append_desktop_diagnostic(&path, "Plaza desktop app started")
                 .map_err(|error| error.to_string())?;
+            #[cfg(feature = "dev-channel")]
+            {
+                dev_channel::startup_check(app.handle());
+                dev_channel::mark_window(app.handle());
+                dev_channel::spawn_auto(app.handle().clone());
+                plaza_fs::observability::append_desktop_diagnostic(&path, "development channel enabled")
+                    .map_err(|error| error.to_string())?;
+            }
             Ok(())
-        })
-        .invoke_handler(tauri::generate_handler![
-            status,
-            select_folder,
-            receiver_start,
-            add_peer,
-            peers,
-            sync_now
-        ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        });
+
+    #[cfg(feature = "dev-channel")]
+    {
+        builder
+            .invoke_handler(tauri::generate_handler![
+                status,
+                select_folder,
+                receiver_start,
+                add_peer,
+                peers,
+                sync_now,
+                dev_status,
+                dev_configure,
+                dev_check,
+                dev_apply,
+                dev_reload,
+                dev_rollback
+            ])
+            .run(tauri::generate_context!())
+            .expect("error while running tauri application");
+    }
+    #[cfg(not(feature = "dev-channel"))]
+    {
+        builder
+            .invoke_handler(tauri::generate_handler![
+                status,
+                select_folder,
+                receiver_start,
+                add_peer,
+                peers,
+                sync_now
+            ])
+            .run(tauri::generate_context!())
+            .expect("error while running tauri application");
+    }
+    #[cfg(all(feature = "otel-export", debug_assertions))]
+    if let Some(telemetry) = telemetry { telemetry.shutdown(); }
+}
+
+#[cfg(feature = "dev-channel")]
+#[tauri::command]
+fn dev_status(app: AppHandle, state: State<'_, DevState>) -> Result<dev_channel::DevStatus, String> {
+    dev_channel::status(&app, &state)
+}
+
+#[cfg(feature = "dev-channel")]
+#[tauri::command]
+fn dev_configure(
+    app: AppHandle,
+    state: State<'_, DevState>,
+    endpoint: Option<String>,
+    public_key: Option<String>,
+    auto: bool,
+) -> Result<dev_channel::DevStatus, String> {
+    dev_channel::configure(&app, &state, endpoint, public_key, auto)
+}
+
+#[cfg(feature = "dev-channel")]
+#[tauri::command]
+async fn dev_check(app: AppHandle) -> Result<dev_channel::CheckResult, String> {
+    let state = app.state::<DevState>().inner().clone();
+    dev_channel::check(&app, &state).await
+}
+
+#[cfg(feature = "dev-channel")]
+#[tauri::command]
+async fn dev_apply(app: AppHandle) -> Result<String, String> {
+    let state = app.state::<DevState>().inner().clone();
+    dev_channel::apply(&app, &state).await
+}
+
+#[cfg(feature = "dev-channel")]
+#[tauri::command]
+fn dev_reload(app: AppHandle) -> Result<(), String> {
+    dev_channel::reload(&app)
+}
+
+#[cfg(feature = "dev-channel")]
+#[tauri::command]
+fn dev_rollback(app: AppHandle, state: State<'_, DevState>) -> Result<Option<String>, String> {
+    dev_channel::rollback(&app, &state)
+}
+
+#[cfg(feature = "dev-channel")]
+fn content_type(path: &str) -> &'static str {
+    if path.ends_with(".html") || path.is_empty() {
+        "text/html; charset=utf-8"
+    } else if path.ends_with(".js") {
+        "text/javascript"
+    } else if path.ends_with(".css") {
+        "text/css"
+    } else if path.ends_with(".json") {
+        "application/json"
+    } else if path.ends_with(".png") {
+        "image/png"
+    } else if path.ends_with(".svg") {
+        "image/svg+xml"
+    } else if path.ends_with(".woff2") {
+        "font/woff2"
+    } else {
+        "application/octet-stream"
+    }
 }

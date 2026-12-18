@@ -2,6 +2,10 @@
 
 ## 2026-12-18
 
+- **Creation**: Added the temporary development channel (dev flavor, signed manifest
+  verification, frontend/backend flash with rollback, devenv commands) for tickets `pf-oirg`
+  and `pf-gz91`.
+
 - **Regeneration**: Added the Apple Silicon macOS source-build and package workflow for ticket
   `pf-2svn`; physical Mac and Linux-to-Mac validation remains an explicit smoke-test boundary.
 

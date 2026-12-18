@@ -25,6 +25,11 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 plaza-fs = { path = "../../../" }
 
+[features]
+default = []
+otel-export = ["plaza-fs/otel-export"]
+dev-channel = ["plaza-fs/dev-channel"]
+
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

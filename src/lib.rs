@@ -4,6 +4,8 @@
 //! this deterministic capability model.
 
 pub mod daemon;
+#[cfg(feature = "dev-channel")]
+pub mod dev_channel;
 pub mod folder_sync;
 pub mod mvp;
 pub mod observability;
