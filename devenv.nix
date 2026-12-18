@@ -28,7 +28,13 @@ in
     plaza-setup.exec = "pnpm --dir apps/plaza-ui install --frozen-lockfile";
     plaza-check.exec = "scripts/check && pnpm --dir apps/plaza-ui check && pnpm --dir apps/plaza-ui build";
     plaza-ui.exec = "pnpm --dir apps/plaza-ui tauri dev";
-    plaza-package.exec = "pnpm --dir apps/plaza-ui tauri build --bundles deb,rpm";
+    plaza-package.exec = ''
+      if [ "$(uname -s)" = "Darwin" ]; then
+        pnpm --dir apps/plaza-ui tauri build --bundles app,dmg
+      else
+        pnpm --dir apps/plaza-ui tauri build --bundles deb,rpm
+      fi
+    '';
   };
 
   enterShell = ''

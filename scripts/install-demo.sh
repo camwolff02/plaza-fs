@@ -6,6 +6,7 @@ readonly plaza_repo_url="${PLAZA_REPO_URL:-https://github.com/camwolff02/plaza-f
 readonly plaza_ref="${PLAZA_REF:-main}"
 readonly plaza_root="${PLAZA_INSTALL_ROOT:-${XDG_DATA_HOME:-$HOME/.local/share}/plaza-fs}"
 readonly plaza_bin_dir="${XDG_BIN_HOME:-$HOME/.local/bin}"
+readonly plaza_system="$(uname -s)"
 
 if ! command -v devenv >/dev/null 2>&1; then
   printf '%s\n' "devenv is required. Install Nix and devenv first: https://devenv.sh/getting-started/" >&2
@@ -27,12 +28,20 @@ fi
   cd "$plaza_root"
   devenv shell -- plaza-setup
   devenv shell -- pnpm --dir apps/plaza-ui build
-  devenv shell -- cargo build --release --manifest-path apps/plaza-ui/src-tauri/Cargo.toml
+  if [ "$plaza_system" = "Darwin" ]; then
+    devenv shell -- pnpm --dir apps/plaza-ui tauri build --bundles app
+  else
+    devenv shell -- cargo build --release --manifest-path apps/plaza-ui/src-tauri/Cargo.toml
+  fi
 )
 
-plaza_binary="$plaza_root/apps/plaza-ui/src-tauri/target/release/plaza-ui"
-if [ ! -x "$plaza_binary" ]; then
-  printf '%s\n' "The Plaza native binary was not produced." >&2
+if [ "$plaza_system" = "Darwin" ]; then
+  plaza_launch_target="$plaza_root/apps/plaza-ui/src-tauri/target/release/bundle/macos/Plaza.app"
+else
+  plaza_launch_target="$plaza_root/apps/plaza-ui/src-tauri/target/release/plaza-ui"
+fi
+if [ ! -e "$plaza_launch_target" ]; then
+  printf '%s\n' "The Plaza native application was not produced." >&2
   exit 1
 fi
 
@@ -40,9 +49,14 @@ mkdir -p "$plaza_bin_dir"
 {
   printf '%s\n' '#!/usr/bin/env bash'
   printf '%s\n' 'set -euo pipefail'
-  printf 'readonly plaza_root=%q\n' "$plaza_root"
-  printf '%s\n' 'cd "$plaza_root"'
-  printf '%s\n' 'exec devenv shell -- "$plaza_root/apps/plaza-ui/src-tauri/target/release/plaza-ui" "$@"'
+  if [ "$plaza_system" = "Darwin" ]; then
+    printf 'readonly plaza_app=%q\n' "$plaza_launch_target"
+    printf '%s\n' 'exec open "$plaza_app" --args "$@"'
+  else
+    printf 'readonly plaza_root=%q\n' "$plaza_root"
+    printf '%s\n' 'cd "$plaza_root"'
+    printf '%s\n' 'exec devenv shell -- "$plaza_root/apps/plaza-ui/src-tauri/target/release/plaza-ui" "$@"'
+  fi
 } > "$plaza_bin_dir/plaza"
 chmod 0755 "$plaza_bin_dir/plaza"
 printf 'Installed Plaza to %s\n' "$plaza_bin_dir/plaza"

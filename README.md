@@ -15,7 +15,7 @@ a complete sharing implementation, or a general replacement for Syncthing.
 | Platform | Current MVP status | What is still required |
 |---|---|---|
 | Linux | Native Tauri package builds in devenv; UI pairing and bounded two-peer sync are locally tested. | A real two-PC smoke test remains required. |
-| macOS | Rust library and `mvp` facade are intended for a native shell, but no macOS build ran in this Linux workspace. | Native build and network test, then an app or File Provider adapter. |
+| macOS on Apple Silicon | The source installer now builds a native `.app` bundle on Darwin. | An M2 build and Linux-to-Mac network smoke test must be performed on the MacBook. |
 | Android | Rust library and `mvp` facade are intended for a native shell, but no Android build ran in this workspace. | Android NDK build, Kotlin/JNI binding, storage permissions, and WorkManager or foreground-service lifecycle adapter. |
 | Windows, iOS | Not started. | Platform adapters and validation. |
 
@@ -70,9 +70,23 @@ Review the script before piping it to a shell. It requires Nix, devenv, and Git,
 public repository, and builds the currently selected `PLAZA_REF` (default `main`). Signed release
 artifacts and checksum verification remain future release work.
 
+### M2 MacBook preparation
+
+On the MacBook, install Apple's Command Line Tools first, then install Nix and devenv using their
+supported instructions. The same source installer builds `Plaza.app` locally and installs the
+`plaza` launcher. The app's pairing and synchronization workflow is entirely in the UI after
+launching it. The M2 build and the Linux-to-Mac transfer are the remaining physical smoke-test
+steps and have not been run in this Linux workspace.
+
+```sh
+xcode-select --install
+curl -fsSL https://raw.githubusercontent.com/camwolff02/plaza-fs/main/scripts/install-demo.sh | sh
+plaza
+```
+
 ## Two-PC UI smoke test
 
-After installing the package on both Linux PCs, use the Plaza app only:
+After installing on the Linux PC and M2 MacBook, use the Plaza app only:
 
 1. Launch Plaza on each PC. The first launch creates and displays `Documents/Plaza`; use
    **Choose folder** to select an existing folder instead.

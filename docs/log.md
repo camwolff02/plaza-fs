@@ -2,6 +2,9 @@
 
 ## 2026-12-18
 
+- **Regeneration**: Added the Apple Silicon macOS source-build and package workflow for ticket
+  `pf-2svn`; physical Mac and Linux-to-Mac validation remains an explicit smoke-test boundary.
+
 - **Regeneration**: Documented the tested Linux Tauri UI build and the bounded two-PC
   application workflow for tickets `pf-ifxm`, `pf-0633`, `pf-n76x`, and `pf-c9ww`.
 
