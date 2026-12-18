@@ -63,3 +63,7 @@ Revised the source-build installer to build the native Tauri binary and install 
 **2026-12-18T03:17:05Z**
 
 2026-12-18: changed Linux installer from cargo build to ; Tauri CLI production build completed successfully and runs beforeBuildCommand/frontendDist packaging.
+
+**2026-12-18T03:22:55Z**
+
+2026-12-18: completed the interrupted correction. Commit 545e227 switches the Linux installer from plain cargo build to tauri build --no-bundle so the release binary embeds the production frontend assets instead of expecting the vite dev server at localhost:1420. Gate passes: OKF validation, fmt, clippy, 22 tests; installer validates under bash -n and sh -n; git diff --check clean. Verified the release binary embeds HTML assets and the only localhost:1420 string is an icon path constant, not a runtime URL. User's broken installed launcher was built from the pre-fix origin/main, so reinstalling after push resolves the connection-refused window.
