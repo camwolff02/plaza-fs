@@ -35,8 +35,11 @@ in
     plaza-dev-build.exec = ''\
       set -eu
       pnpm --dir apps/plaza-ui build
-      pnpm --dir apps/plaza-ui tauri build --features dev-channel --bundles app
-      echo "Dev-flavoured Plaza.app built under apps/plaza-ui/src-tauri/target/release/bundle/macos/"
+      if [ "$(uname -s)" = "Darwin" ]; then
+        pnpm --dir apps/plaza-ui tauri build --features dev-channel --bundles app
+      else
+        pnpm --dir apps/plaza-ui tauri build --features dev-channel --bundles deb,rpm
+      fi
     '';
     plaza-dev-run.exec = ''\
       set -eu

@@ -4,7 +4,7 @@ title: "Reproducible development environment"
 description: "How Plaza FS uses devenv to provide its Rust, TypeScript, and Tauri toolchain across supported developer machines."
 tags: [development, devenv, nix, tauri]
 status: draft
-generated: { by: lumo, at: "2026-12-18T06:10:00Z" }
+generated: { by: codex/gpt-6.1-terra, at: "2026-12-18T08:00:00Z" }
 sources:
   - id: devenv-start
     resource: https://devenv.sh/getting-started/
@@ -79,8 +79,8 @@ telemetry move onto Plaza's own architecture; release builds compile without any
 
 * `plaza-dev` builds the UI and the `plaza-dev` publishing tool with the `dev-channel` cargo
   feature.
-* `plaza-dev-build` builds a dev-flavored `Plaza.app` on macOS (the `dev-channel` feature is
-  passed to the Tauri build).
+* `plaza-dev-build` builds a development application bundle on macOS or Debian and RPM packages
+  on Linux, passing the `dev-channel` feature to the Tauri build.
 * `plaza-dev-run` runs the Tauri shell in development mode with the channel enabled.
 * `scripts/dev-keygen.sh` creates an ed25519 signing key at `~/.config/plaza/dev-channel.key`
   (0600, never committed) and prints the public key.
