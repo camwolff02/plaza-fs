@@ -6,9 +6,9 @@
 //! module.
 
 use plaza_fs::dev_channel::{
-    self, DevConfig, Manifest, apply_backend, backend_pending, confirm_backend, current_frontend,
-    decode_frontend_bundle, fetch_artifact, fetch_manifest, load_config, previous_frontend,
-    rollback_backend, rollback_frontend, safe_relative_path, save_config, verify_signed_manifest,
+    self, DevConfig, Manifest, backend_pending, confirm_backend, current_frontend, fetch_manifest,
+    load_config, previous_frontend, rollback_backend, rollback_frontend, safe_relative_path,
+    save_config, verify_signed_manifest,
 };
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -162,7 +162,8 @@ pub async fn check(app: &AppHandle, state: &DevState) -> Result<CheckResult, Str
     let bytes = fetch_manifest(&endpoint)
         .await
         .map_err(|error| error.to_string())?;
-    let manifest = verify_signed_manifest(&bytes, &public_key).map_err(|error| error.to_string())?;
+    let manifest =
+        verify_signed_manifest(&bytes, &public_key).map_err(|error| error.to_string())?;
     let current = current_frontend(&root).map(|(version, _)| version);
     let up_to_date = current.as_deref() == Some(manifest.version.as_str());
     let result = CheckResult {
@@ -173,11 +174,7 @@ pub async fn check(app: &AppHandle, state: &DevState) -> Result<CheckResult, Str
         up_to_date,
     };
     if let Ok(mut available) = state.inner.available.lock() {
-        *available = if up_to_date {
-            None
-        } else {
-            Some(manifest)
-        };
+        *available = if up_to_date { None } else { Some(manifest) };
     }
     if let Ok(mut last) = state.inner.last_check.lock() {
         *last = Some(if up_to_date {
@@ -214,36 +211,10 @@ pub async fn apply(app: &AppHandle, state: &DevState) -> Result<String, String> 
 
 async fn apply_inner(app: &AppHandle, state: &DevState) -> Result<String, String> {
     let (root, _config, endpoint, public_key) = require_key(app)?;
-    let cached = state
-        .inner
-        .available
-        .lock()
-        .map_err(|error| error.to_string())?
-        .clone();
-    let manifest = match cached {
-        Some(manifest) => manifest,
-        None => {
-            let bytes = fetch_manifest(&endpoint)
-                .await
-                .map_err(|error| error.to_string())?;
-            verify_signed_manifest(&bytes, &public_key).map_err(|error| error.to_string())?
-        }
-    };
-    if let Some(frontend) = &manifest.frontend {
-        let bundle_bytes = fetch_artifact(&endpoint, frontend)
-            .await
-            .map_err(|error| error.to_string())?;
-        let files = decode_frontend_bundle(&bundle_bytes).map_err(|error| error.to_string())?;
-        dev_channel::install_frontend(&root, &manifest.version, &files)
-            .map_err(|error| error.to_string())?;
-    }
-    if let Some(backend) = &manifest.backend {
-        let bytes = fetch_artifact(&endpoint, backend)
-            .await
-            .map_err(|error| error.to_string())?;
-        let exe = current_exe()?;
-        apply_backend(&exe, &bytes).map_err(|error| error.to_string())?;
-    }
+    let exe = current_exe()?;
+    let manifest = dev_channel::flash_update(&root, &endpoint, &public_key, &exe)
+        .await
+        .map_err(|error| error.to_string())?;
     if let Ok(mut applied) = state.inner.applied_version.lock() {
         *applied = Some(manifest.version.clone());
     }
@@ -260,7 +231,8 @@ pub fn reload(app: &AppHandle) -> Result<(), String> {
         .ok_or_else(|| "main window is not available".to_owned())?;
     let root = dev_root(app)?;
     if current_frontend(&root).is_some() {
-        let url = Url::parse(&format!("{DEV_ORIGIN}/index.html")).map_err(|error| error.to_string())?;
+        let url =
+            Url::parse(&format!("{DEV_ORIGIN}/index.html")).map_err(|error| error.to_string())?;
         window.navigate(url).map_err(|error| error.to_string())
     } else {
         window.reload().map_err(|error| error.to_string())
@@ -301,7 +273,9 @@ pub fn spawn_auto(app: AppHandle) {
             tokio_sleep(Duration::from_secs(15)).await;
             let state = app.state::<DevState>().inner().clone();
             let enabled = match dev_root(&app) {
-                Ok(root) => load_config(&root).map(|config| config.auto && config.endpoint.is_some()).unwrap_or(false),
+                Ok(root) => load_config(&root)
+                    .map(|config| config.auto && config.endpoint.is_some())
+                    .unwrap_or(false),
                 Err(_) => false,
             };
             if !enabled {
@@ -354,4 +328,3 @@ pub fn mark_window(app: &AppHandle) {
         }
     }
 }
-
