@@ -93,7 +93,9 @@ public key, auto-flash toggle, Check for update, Flash update, Reload frontend, 
 The manifest signature is verified with the pinned key before anything is applied, every
 artifact digest and size is checked against the manifest, and a failed or corrupt update leaves
 the previous frontend and backend runnable. A flashed frontend is served from the `plazadev://`
-custom protocol; the window title gains a `(dev)` suffix. In the Svelte UI the panel requests
+custom protocol and loaded at startup. Automatic updates restart the application when they replace
+the backend; otherwise they reload the frontend. A local command can request reload or restart
+through the private development state directory. The window title gains a `(dev)` suffix. In the Svelte UI the panel requests
 `dev_status`, which exists only in the dev-flavored Rust build, so a production build of the
 same UI simply hides the panel.
 
