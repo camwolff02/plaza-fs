@@ -581,6 +581,43 @@ pub async fn fetch_artifact(endpoint: &str, artifact: &Artifact) -> Result<Vec<u
     Ok(bytes)
 }
 
+/// Fetches and verifies a signed update before installing its artifacts.
+/// If the frontend installation fails after a backend swap, restores the backend.
+pub async fn flash_update(
+    state_dir: &Path,
+    endpoint: &str,
+    public_key: &str,
+    backend_path: &Path,
+) -> Result<Manifest, DevError> {
+    let bytes = fetch_manifest(endpoint).await?;
+    let manifest = verify_signed_manifest(&bytes, public_key)?;
+    let frontend = match &manifest.frontend {
+        Some(artifact) => Some(decode_frontend_bundle(
+            &fetch_artifact(endpoint, artifact).await?,
+        )?),
+        None => None,
+    };
+    let backend = match &manifest.backend {
+        Some(artifact) => Some(fetch_artifact(endpoint, artifact).await?),
+        None => None,
+    };
+    let swapped = if let Some(bytes) = backend {
+        apply_backend(backend_path, &bytes)?;
+        true
+    } else {
+        false
+    };
+    if let Some(files) = frontend {
+        if let Err(failure) = install_frontend(state_dir, &manifest.version, &files) {
+            if swapped {
+                rollback_backend(backend_path)?;
+            }
+            return Err(failure);
+        }
+    }
+    Ok(manifest)
+}
+
 /// Builds a manifest for a publish directory.
 pub fn build_manifest(
     version: &str,
@@ -648,6 +685,47 @@ mod tests {
             }),
             backend: None,
         }
+    }
+
+    #[tokio::test]
+    async fn signed_update_is_fetched_and_installed_over_http() {
+        use std::io::{Read, Write};
+        let root = temporary_directory("http-flash");
+        let input = root.join("input");
+        fs::create_dir_all(&input).expect("input");
+        fs::write(input.join("index.html"), b"new frontend").expect("asset");
+        let bundle = encode_frontend_bundle(&input).expect("bundle");
+        let manifest = build_manifest("0.2.0-dev.1", "", Some(&bundle), None);
+        let signed = sign_manifest(&manifest, TEST_KEY).expect("sign");
+        let key = public_key_hex(TEST_KEY).expect("key");
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("listen");
+        let endpoint = format!("http://{}", listener.local_addr().expect("address"));
+        let server = std::thread::spawn(move || {
+            for body in [signed, bundle] {
+                let (mut stream, _) = listener.accept().expect("accept");
+                let mut request = [0_u8; 4096];
+                let _ = stream.read(&mut request).expect("read request");
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                )
+                .expect("headers");
+                stream.write_all(&body).expect("body");
+            }
+        });
+        let state = root.join("state");
+        let result = flash_update(&state, &endpoint, &key, &root.join("backend"))
+            .await
+            .expect("flash");
+        assert_eq!(result.version, "0.2.0-dev.1");
+        let (_, directory) = current_frontend(&state).expect("active frontend");
+        assert_eq!(
+            fs::read(directory.join("index.html")).expect("installed asset"),
+            b"new frontend"
+        );
+        server.join().expect("server");
+        fs::remove_dir_all(root).expect("cleanup");
     }
 
     #[test]
