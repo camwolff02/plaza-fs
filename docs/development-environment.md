@@ -88,6 +88,12 @@ telemetry move onto Plaza's own architecture; release builds compile without any
   writes `dist/dev-channel/` (`manifest.json`, `bundle.json`, optional `backend.bin`). Serve that
   directory over HTTP and point a dev install at it.
 
+The feature-enabled `plaza-dev` binary also accepts `configure <state-dir> <endpoint> <public-key>`,
+`check <state-dir>`, `apply <state-dir> [backend-executable]`, `update <state-dir> [backend-executable]`,
+`status <state-dir>`, and `rollback <state-dir>`. The state directory is the desktop application's
+`dev-channel` data directory. Applying a backend requires the explicit path to the executable.
+The desktop window must be reloaded separately to display newly installed frontend assets.
+
 A dev install exposes a **Development channel (temporary)** panel: pinned endpoint, pinned
 public key, auto-flash toggle, Check for update, Flash update, Reload frontend, and Roll back.
 The manifest signature is verified with the pinned key before anything is applied, every
