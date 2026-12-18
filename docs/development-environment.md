@@ -90,9 +90,9 @@ telemetry move onto Plaza's own architecture; release builds compile without any
 
 The feature-enabled `plaza-dev` binary also accepts `configure <state-dir> <endpoint> <public-key>`,
 `check <state-dir>`, `apply <state-dir> [backend-executable]`, `update <state-dir> [backend-executable]`,
-`status <state-dir>`, and `rollback <state-dir>`. The state directory is the desktop application's
+`status <state-dir>`, `rollback <state-dir>`, `reload <state-dir>`, and `restart <state-dir>`. The state directory is the desktop application's
 `dev-channel` data directory. Applying a backend requires the explicit path to the executable.
-The desktop window must be reloaded separately to display newly installed frontend assets.
+The reload and restart commands wait for the running development desktop to acknowledge the request.
 
 A dev install exposes a **Development channel (temporary)** panel: pinned endpoint, pinned
 public key, auto-flash toggle, Check for update, Flash update, Reload frontend, and Roll back.

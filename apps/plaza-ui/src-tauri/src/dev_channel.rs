@@ -212,7 +212,7 @@ pub async fn apply(app: &AppHandle, state: &DevState) -> Result<String, String> 
 async fn apply_inner(app: &AppHandle, state: &DevState) -> Result<String, String> {
     let (root, _config, endpoint, public_key) = require_key(app)?;
     let exe = current_exe()?;
-    let manifest = dev_channel::flash_update(&root, &endpoint, &public_key, &exe)
+    let manifest = dev_channel::flash_update(&root, &endpoint, &public_key, Some(&exe))
         .await
         .map_err(|error| error.to_string())?;
     if let Ok(mut applied) = state.inner.applied_version.lock() {

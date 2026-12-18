@@ -587,7 +587,7 @@ pub async fn flash_update(
     state_dir: &Path,
     endpoint: &str,
     public_key: &str,
-    backend_path: &Path,
+    backend_path: Option<&Path>,
 ) -> Result<Manifest, DevError> {
     let bytes = fetch_manifest(endpoint).await?;
     let manifest = verify_signed_manifest(&bytes, public_key)?;
@@ -602,7 +602,11 @@ pub async fn flash_update(
         None => None,
     };
     let swapped = if let Some(bytes) = backend {
-        apply_backend(backend_path, &bytes)?;
+        apply_backend(
+            backend_path
+                .ok_or_else(|| error("backend update requires an explicit executable path"))?,
+            &bytes,
+        )?;
         true
     } else {
         false
@@ -610,7 +614,9 @@ pub async fn flash_update(
     if let Some(files) = frontend {
         if let Err(failure) = install_frontend(state_dir, &manifest.version, &files) {
             if swapped {
-                rollback_backend(backend_path)?;
+                if let Some(path) = backend_path {
+                    rollback_backend(path)?;
+                }
             }
             return Err(failure);
         }
@@ -715,7 +721,7 @@ mod tests {
             }
         });
         let state = root.join("state");
-        let result = flash_update(&state, &endpoint, &key, &root.join("backend"))
+        let result = flash_update(&state, &endpoint, &key, Some(&root.join("backend")))
             .await
             .expect("flash");
         assert_eq!(result.version, "0.2.0-dev.1");

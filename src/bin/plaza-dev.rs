@@ -5,15 +5,14 @@
 //! development channel (tickets pf-oirg and pf-gz91).
 
 use plaza_fs::dev_channel::{
-    DevConfig, apply_backend, build_manifest, current_frontend, decode_frontend_bundle,
-    encode_frontend_bundle, fetch_artifact, fetch_manifest, install_frontend, load_config,
-    public_key_hex, rollback_frontend, save_config, sign_manifest, verify_signed_manifest,
-    write_file,
+    DevConfig, build_manifest, current_frontend, encode_frontend_bundle, fetch_manifest,
+    flash_update, load_config, public_key_hex, rollback_frontend, save_config, sign_manifest,
+    verify_signed_manifest, write_file,
 };
 use std::error::Error;
 use std::fs;
 
-const USAGE: &str = "usage: plaza-dev <command>\n  configure <state-dir> <endpoint> <public-key>\n  status|check|rollback <state-dir>\n  apply|update <state-dir> [backend-executable]\n  public-key <seed-file>             print the public key for a seed file\n  publish --version <v> --frontend <dir> [--backend <file>] [--notes <text>] --key <seed-file> --out <dir>";
+const USAGE: &str = "usage: plaza-dev <command>\n  configure <state-dir> <endpoint> <public-key>\n  status|check|rollback|reload|restart <state-dir>\n  apply|update <state-dir> [backend-executable]\n  public-key <seed-file>             print the public key for a seed file\n  publish --version <v> --frontend <dir> [--backend <file>] [--notes <text>] --key <seed-file> --out <dir>";
 
 fn argument(arguments: &mut impl Iterator<Item = String>, name: &str) -> Result<String, String> {
     arguments.next().ok_or_else(|| format!("missing {name}"))
@@ -34,6 +33,46 @@ async fn run(arguments: Vec<String>) -> Result<String, String> {
             };
             save_config(std::path::Path::new(&root), &config).map_err(|error| error.to_string())?;
             Ok("configured".to_owned())
+        }
+        "reload" | "restart" => {
+            let root = argument(&mut arguments, "state directory")?;
+            let root = std::path::Path::new(&root);
+            if !root.is_dir() {
+                return Err("development channel state directory does not exist".to_owned());
+            }
+            let acknowledgement = root.join("reload.ack");
+            match fs::remove_file(&acknowledgement) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.to_string()),
+            };
+            let temporary = root.join(format!(".request-{}", std::process::id()));
+            let mut options = fs::OpenOptions::new();
+            options.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt as _;
+                options.mode(0o600);
+            }
+            let mut file = options
+                .open(&temporary)
+                .map_err(|error| error.to_string())?;
+            use std::io::Write as _;
+            writeln!(file, "{command}").map_err(|error| error.to_string())?;
+            fs::rename(&temporary, root.join("reload.request"))
+                .map_err(|error| error.to_string())?;
+            let expected = if command == "reload" {
+                "reloaded\n"
+            } else {
+                "restarted\n"
+            };
+            for _ in 0..150 {
+                if fs::read_to_string(&acknowledgement).ok().as_deref() == Some(expected) {
+                    return Ok(format!("{command} completed"));
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            Err(format!("{command} request was not acknowledged"))
         }
         "status" => {
             let root = argument(&mut arguments, "state directory")?;
@@ -57,49 +96,21 @@ async fn run(arguments: Vec<String>) -> Result<String, String> {
             let config = load_config(root).map_err(|error| error.to_string())?;
             let endpoint = config.endpoint.ok_or("missing endpoint")?;
             let key = config.public_key.ok_or("missing public key")?;
-            let bytes = fetch_manifest(&endpoint)
+            let manifest = if command == "check" {
+                let bytes = fetch_manifest(&endpoint)
+                    .await
+                    .map_err(|error| error.to_string())?;
+                verify_signed_manifest(&bytes, &key).map_err(|error| error.to_string())?
+            } else {
+                flash_update(
+                    root,
+                    &endpoint,
+                    &key,
+                    backend_path.as_deref().map(std::path::Path::new),
+                )
                 .await
-                .map_err(|error| error.to_string())?;
-            let manifest =
-                verify_signed_manifest(&bytes, &key).map_err(|error| error.to_string())?;
-            if command != "check" {
-                let frontend = match &manifest.frontend {
-                    Some(artifact) => Some(
-                        decode_frontend_bundle(
-                            &fetch_artifact(&endpoint, artifact)
-                                .await
-                                .map_err(|error| error.to_string())?,
-                        )
-                        .map_err(|error| error.to_string())?,
-                    ),
-                    None => None,
-                };
-                let backend = match &manifest.backend {
-                    Some(artifact) => Some(
-                        fetch_artifact(&endpoint, artifact)
-                            .await
-                            .map_err(|error| error.to_string())?,
-                    ),
-                    None => None,
-                };
-                if backend.is_some() && frontend.is_some() {
-                    return Err(
-                        "combined frontend and backend updates are not supported by this command"
-                            .to_owned(),
-                    );
-                }
-                if backend.is_some() && backend_path.is_none() {
-                    return Err("backend update requires an explicit executable path".to_owned());
-                }
-                if let Some(files) = frontend {
-                    install_frontend(root, &manifest.version, &files)
-                        .map_err(|error| error.to_string())?;
-                }
-                if let (Some(bytes), Some(path)) = (backend, backend_path) {
-                    apply_backend(std::path::Path::new(&path), &bytes)
-                        .map_err(|error| error.to_string())?;
-                }
-            }
+                .map_err(|error| error.to_string())?
+            };
             Ok(format!(
                 "{}",
                 serde_json::json!({"version": manifest.version, "frontend": manifest.frontend.is_some(), "backend": manifest.backend.is_some()})
