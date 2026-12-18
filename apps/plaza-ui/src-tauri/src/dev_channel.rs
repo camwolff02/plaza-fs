@@ -165,7 +165,9 @@ pub async fn check(app: &AppHandle, state: &DevState) -> Result<CheckResult, Str
     let manifest =
         verify_signed_manifest(&bytes, &public_key).map_err(|error| error.to_string())?;
     let current = current_frontend(&root).map(|(version, _)| version);
-    let up_to_date = current.as_deref() == Some(manifest.version.as_str());
+    let last_applied = std::fs::read_to_string(root.join("applied-version")).ok();
+    let up_to_date = current.as_deref() == Some(manifest.version.as_str())
+        || last_applied.as_deref() == Some(manifest.version.as_str());
     let result = CheckResult {
         version: manifest.version.clone(),
         notes: manifest.notes.clone(),
@@ -215,6 +217,7 @@ async fn apply_inner(app: &AppHandle, state: &DevState) -> Result<String, String
     let manifest = dev_channel::flash_update(&root, &endpoint, &public_key, Some(&exe))
         .await
         .map_err(|error| error.to_string())?;
+    let _ = std::fs::write(root.join("applied-version"), &manifest.version);
     if let Ok(mut applied) = state.inner.applied_version.lock() {
         *applied = Some(manifest.version.clone());
     }
@@ -243,6 +246,9 @@ pub fn reload(app: &AppHandle) -> Result<(), String> {
 pub fn rollback(app: &AppHandle, state: &DevState) -> Result<Option<String>, String> {
     let root = dev_root(app)?;
     let result = rollback_frontend(&root).map_err(|error| error.to_string())?;
+    if result.is_some() {
+        let _ = std::fs::remove_file(root.join("applied-version"));
+    }
     if let Ok(mut last) = state.inner.last_check.lock() {
         *last = Some(match &result {
             Some(version) => format!("rolled frontend back to {version}"),
@@ -264,6 +270,42 @@ pub fn serve(root: &Path, path: &str) -> Option<Vec<u8>> {
         // SPA fallback.
         std::fs::read(directory.join("index.html")).ok()
     }
+}
+
+/// Watches the private development state directory for local CLI requests.
+pub fn spawn_control(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        loop {
+            tokio_sleep(Duration::from_secs(1)).await;
+            let Ok(root) = dev_root(&app) else { continue };
+            let path = root.join("reload.request");
+            let Ok(metadata) = std::fs::symlink_metadata(&path) else {
+                continue;
+            };
+            if !metadata.file_type().is_file() || metadata.len() > 16 {
+                continue;
+            }
+            let Ok(request) = std::fs::read(&path) else {
+                continue;
+            };
+            if std::fs::remove_file(&path).is_err() {
+                continue;
+            }
+            match request.as_slice() {
+                b"reload\n" => {
+                    if reload(&app).is_ok() {
+                        let _ = std::fs::write(root.join("reload.ack"), b"reloaded\n");
+                    }
+                }
+                b"restart\n" => {
+                    if std::fs::write(root.join("restart.pending"), b"pending\n").is_ok() {
+                        app.restart();
+                    }
+                }
+                _ => {}
+            }
+        }
+    });
 }
 
 /// Background task: periodically checks and, when enabled, applies updates.
@@ -289,6 +331,12 @@ pub fn spawn_auto(app: AppHandle) {
                     .map(|available| available.is_some())
                     .unwrap_or(false);
                 if has_update && apply(&app, &state).await.is_ok() {
+                    if current_exe()
+                        .map(|exe| backend_pending(&exe))
+                        .unwrap_or(false)
+                    {
+                        app.restart();
+                    }
                     let _ = reload(&app);
                 }
             }
@@ -313,7 +361,19 @@ pub fn startup_check(app: &AppHandle) {
         }
     }
     if let Ok(root) = dev_root(app) {
-        let _ = std::fs::create_dir_all(root);
+        let _ = std::fs::create_dir_all(&root);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700));
+        }
+        if current_frontend(&root).is_some() {
+            let _ = reload(app);
+        }
+        if root.join("restart.pending").is_file() {
+            let _ = std::fs::remove_file(root.join("restart.pending"));
+            let _ = std::fs::write(root.join("reload.ack"), b"restarted\n");
+        }
     }
 }
 

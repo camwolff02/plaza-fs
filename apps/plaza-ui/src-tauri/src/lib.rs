@@ -38,7 +38,10 @@ fn diagnostics_path(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 fn default_folder(app: &AppHandle) -> Result<PathBuf, String> {
-    let documents = app.path().document_dir().map_err(|error| error.to_string())?;
+    let documents = app
+        .path()
+        .document_dir()
+        .map_err(|error| error.to_string())?;
     Ok(documents.join("Plaza"))
 }
 
@@ -81,8 +84,15 @@ fn select_folder(app: AppHandle, folder: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn receiver_start(app: AppHandle, receiver: State<'_, ReceiverState>) -> Result<String, String> {
-    let next = Arc::new(mvp::receiver(ensure_demo(&app)?).await.map_err(|error| error.to_string())?);
+async fn receiver_start(
+    app: AppHandle,
+    receiver: State<'_, ReceiverState>,
+) -> Result<String, String> {
+    let next = Arc::new(
+        mvp::receiver(ensure_demo(&app)?)
+            .await
+            .map_err(|error| error.to_string())?,
+    );
     let address = next.address().map_err(|error| error.to_string())?;
     let previous = receiver
         .0
@@ -132,7 +142,11 @@ async fn sync_now(app: AppHandle, address: String) -> Result<(), String> {
     let result = mvp::synchronize(state, &address)
         .await
         .map_err(|error| error.to_string());
-    let outcome = if result.is_ok() { "sync completed" } else { "sync failed" };
+    let outcome = if result.is_ok() {
+        "sync completed"
+    } else {
+        "sync failed"
+    };
     plaza_fs::observability::append_desktop_diagnostic(&diagnostics_path(&app)?, outcome)?;
     result
 }
@@ -164,27 +178,32 @@ pub fn run() {
                         .status(404)
                         .body(Vec::new()),
                 },
-                Err(_) => tauri::http::Response::builder().status(500).body(Vec::new()),
+                Err(_) => tauri::http::Response::builder()
+                    .status(500)
+                    .body(Vec::new()),
             }
             .unwrap_or_else(|_| tauri::http::Response::new(Vec::new()))
         });
-    let builder = builder
-        .setup(|app| {
-            #[cfg(not(all(feature = "otel-export", debug_assertions)))]
-            plaza_fs::observability::init_local();
-            let path = diagnostics_path(app.handle()).map_err(|error| error.to_string())?;
-            plaza_fs::observability::append_desktop_diagnostic(&path, "Plaza desktop app started")
-                .map_err(|error| error.to_string())?;
-            #[cfg(feature = "dev-channel")]
-            {
-                dev_channel::startup_check(app.handle());
-                dev_channel::mark_window(app.handle());
-                dev_channel::spawn_auto(app.handle().clone());
-                plaza_fs::observability::append_desktop_diagnostic(&path, "development channel enabled")
-                    .map_err(|error| error.to_string())?;
-            }
-            Ok(())
-        });
+    let builder = builder.setup(|app| {
+        #[cfg(not(all(feature = "otel-export", debug_assertions)))]
+        plaza_fs::observability::init_local();
+        let path = diagnostics_path(app.handle()).map_err(|error| error.to_string())?;
+        plaza_fs::observability::append_desktop_diagnostic(&path, "Plaza desktop app started")
+            .map_err(|error| error.to_string())?;
+        #[cfg(feature = "dev-channel")]
+        {
+            dev_channel::startup_check(app.handle());
+            dev_channel::mark_window(app.handle());
+            dev_channel::spawn_auto(app.handle().clone());
+            dev_channel::spawn_control(app.handle().clone());
+            plaza_fs::observability::append_desktop_diagnostic(
+                &path,
+                "development channel enabled",
+            )
+            .map_err(|error| error.to_string())?;
+        }
+        Ok(())
+    });
 
     #[cfg(feature = "dev-channel")]
     {
@@ -221,12 +240,17 @@ pub fn run() {
             .expect("error while running tauri application");
     }
     #[cfg(all(feature = "otel-export", debug_assertions))]
-    if let Some(telemetry) = telemetry { telemetry.shutdown(); }
+    if let Some(telemetry) = telemetry {
+        telemetry.shutdown();
+    }
 }
 
 #[cfg(feature = "dev-channel")]
 #[tauri::command]
-fn dev_status(app: AppHandle, state: State<'_, DevState>) -> Result<dev_channel::DevStatus, String> {
+fn dev_status(
+    app: AppHandle,
+    state: State<'_, DevState>,
+) -> Result<dev_channel::DevStatus, String> {
     dev_channel::status(&app, &state)
 }
 
