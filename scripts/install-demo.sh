@@ -2,7 +2,7 @@
 # Build and install the current Plaza demonstration without system package installation.
 set -euo pipefail
 
-readonly plaza_repo_url="https://github.com/camwolff02/plaza-fs.git"
+readonly plaza_repo_url="${PLAZA_REPO_URL:-https://github.com/camwolff02/plaza-fs.git}"
 readonly plaza_ref="${PLAZA_REF:-main}"
 readonly plaza_root="${PLAZA_INSTALL_ROOT:-${XDG_DATA_HOME:-$HOME/.local/share}/plaza-fs}"
 readonly plaza_bin_dir="${XDG_BIN_HOME:-$HOME/.local/bin}"
@@ -26,6 +26,7 @@ fi
 (
   cd "$plaza_root"
   devenv shell -- plaza-setup
+  devenv shell -- pnpm --dir apps/plaza-ui build
   devenv shell -- cargo build --release --manifest-path apps/plaza-ui/src-tauri/Cargo.toml
 )
 
