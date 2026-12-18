@@ -97,6 +97,13 @@ impl IrohTransport {
             .await
             .map_err(|error| TransportError::Iroh(error.to_string()))?;
         endpoint.online().await;
+        #[cfg(feature = "otel-export")]
+        {
+            use crate::telemetry_metrics::metrics;
+            metrics()
+                .connect_attempts_total
+                .record(1, &[crate::telemetry_metrics::outcome_attribute("ok")]);
+        }
         Ok(Self {
             endpoint,
             repository_id: config.repository_id,
@@ -134,11 +141,31 @@ impl IrohTransport {
         if !self.allowed_peers.contains(&address.id.to_string()) {
             return Err(TransportError::Unauthorized);
         }
-        let connection = self
-            .endpoint
-            .connect(address, ALPN)
-            .await
-            .map_err(|error| TransportError::Iroh(error.to_string()))?;
+        let connect_span = tracing::info_span!(
+            "plaza.connect",
+            operation = "connect",
+            outcome = tracing::field::Empty
+        );
+        let connection = {
+            let _entered_connect = connect_span.enter();
+            let connection = self
+                .endpoint
+                .connect(address, ALPN)
+                .await
+                .map_err(|error| {
+                    #[cfg(feature = "otel-export")]
+                    {
+                        use crate::telemetry_metrics::metrics;
+                        metrics()
+                            .connect_attempts_total
+                            .record(1, &[crate::telemetry_metrics::outcome_attribute("error")]);
+                    }
+                    connect_span.record("outcome", "error");
+                    TransportError::Iroh(error.to_string())
+                })?;
+            connect_span.record("outcome", "ok");
+            connection
+        };
         let remote_id = connection.remote_id().to_string();
         if !self.allowed_peers.contains(&remote_id) {
             return Err(TransportError::Unauthorized);

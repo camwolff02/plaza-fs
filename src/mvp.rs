@@ -182,7 +182,13 @@ pub async fn serve_once(state_dir: PathBuf) -> Result<(), MvpError> {
 }
 
 pub async fn synchronize(state_dir: PathBuf, address: &str) -> Result<(), MvpError> {
-    let span = tracing::info_span!("plaza.sync", outcome = tracing::field::Empty);
+    #[cfg(feature = "otel-export")]
+    let started = std::time::Instant::now();
+    let span = tracing::info_span!(
+        "plaza.sync",
+        operation = "sync",
+        outcome = tracing::field::Empty
+    );
     let _entered = span.enter();
     let config = load_config(&state_dir)?;
     let request = encode_request(&config.folder)?;
@@ -205,6 +211,15 @@ pub async fn synchronize(state_dir: PathBuf, address: &str) -> Result<(), MvpErr
         &remote_id,
     );
     span.record("outcome", if result.is_ok() { "ok" } else { "error" });
+    #[cfg(feature = "otel-export")]
+    {
+        use crate::telemetry_metrics::{OUTCOME_OK, metrics, outcome_attribute};
+        let outcome = if result.is_ok() { OUTCOME_OK } else { "error" };
+        metrics().sync_duration.record(
+            started.elapsed().as_secs_f64(),
+            &[outcome_attribute(outcome)],
+        );
+    }
     result
 }
 
@@ -269,6 +284,18 @@ fn encode_request(root: &Path) -> Result<Vec<u8>, MvpError> {
         files: wire_files(root, &snapshot)?,
         snapshot,
     };
+    #[cfg(feature = "otel-export")]
+    {
+        use crate::telemetry_metrics::metrics;
+        metrics().bytes_transferred_total.record(
+            request
+                .files
+                .iter()
+                .map(|file| file.bytes.len() as u64)
+                .sum::<u64>(),
+            &[],
+        );
+    }
     encode(&request)
 }
 
@@ -280,14 +307,31 @@ fn apply_remote(
     remote_device_id: &str,
 ) -> Result<(), MvpError> {
     let local = snapshot(root, MAX_FILE_BYTES).map_err(folder_error)?;
+    #[cfg(feature = "otel-export")]
+    let apply_span = tracing::info_span!(
+        "plaza.apply",
+        operation = "apply",
+        outcome = tracing::field::Empty
+    );
+    #[cfg(feature = "otel-export")]
+    let _entered_apply = apply_span.enter();
     let files = files
         .into_iter()
         .map(|file| (file.entry.path.as_str().to_owned(), file))
         .collect::<BTreeMap<_, _>>();
-    for action in reconcile(base, &local, remote, remote_device_id).map_err(folder_error)? {
+    let actions = reconcile(base, &local, remote, remote_device_id).map_err(folder_error)?;
+    #[cfg(feature = "otel-export")]
+    let mut installed: u64 = 0;
+    #[cfg(feature = "otel-export")]
+    let mut conflicts: u64 = 0;
+    for action in actions {
         match action {
             ReconcileAction::Upload { .. } => {}
             ReconcileAction::Download { path, entry } => {
+                #[cfg(feature = "otel-export")]
+                {
+                    installed += 1;
+                }
                 let file = files.get(path.as_str()).ok_or_else(|| {
                     MvpError(format!("missing remote bytes for {}", path.as_str()))
                 })?;
@@ -298,6 +342,11 @@ fn apply_remote(
                 entry,
                 ..
             } => {
+                #[cfg(feature = "otel-export")]
+                {
+                    installed += 1;
+                    conflicts += 1;
+                }
                 let file = files.get(entry.path.as_str()).ok_or_else(|| {
                     MvpError(format!("missing remote bytes for {}", entry.path.as_str()))
                 })?;
@@ -306,6 +355,18 @@ fn apply_remote(
             }
         }
     }
+    #[cfg(feature = "otel-export")]
+    {
+        use crate::telemetry_metrics::{OUTCOME_OK, metrics, outcome_attribute};
+        metrics()
+            .conflicts_preserved_total
+            .record(conflicts, &[outcome_attribute(OUTCOME_OK)]);
+        metrics()
+            .files_synced_total
+            .record(installed, &[outcome_attribute(OUTCOME_OK)]);
+    }
+    #[cfg(feature = "otel-export")]
+    apply_span.record("outcome", "ok");
     let final_snapshot = snapshot(root, MAX_FILE_BYTES).map_err(folder_error)?;
     save_state(
         root,
@@ -320,15 +381,43 @@ fn handle_sync(root: &Path, request: TransportRequest) -> Result<Vec<u8>, Transp
     let remote_id = request.remote_id;
     let request: SyncRequest = serde_json::from_slice(&request.payload)
         .map_err(|error| TransportError::Json(error.to_string()))?;
-    let local_before =
-        snapshot(root, MAX_FILE_BYTES).map_err(|error| TransportError::Json(error.to_string()))?;
+    let local_before = {
+        let fetch_span = tracing::info_span!(
+            "plaza.snapshot",
+            operation = "snapshot",
+            role = "receiver",
+            files = tracing::field::Empty,
+            outcome = tracing::field::Empty
+        );
+        let _entered_fetch = fetch_span.enter();
+        let taken = snapshot(root, MAX_FILE_BYTES)
+            .map_err(|error| TransportError::Json(error.to_string()))?;
+        fetch_span.record("files", taken.entries.len());
+        fetch_span.record("outcome", "ok");
+        taken
+    };
     let base = state_or_empty(root).map_err(|error| TransportError::Json(error.to_string()))?;
     apply_remote(root, &base, &request.snapshot, request.files, &remote_id)
         .map_err(|error| TransportError::Json(error.to_string()))?;
+    let response_files =
+        wire_files(root, &local_before).map_err(|error| TransportError::Json(error.to_string()))?;
+    #[cfg(feature = "otel-export")]
+    {
+        use crate::telemetry_metrics::metrics;
+        metrics().bytes_transferred_total.record(
+            response_files
+                .iter()
+                .map(|file| file.bytes.len() as u64)
+                .sum::<u64>(),
+            &[],
+        );
+        metrics()
+            .files_synced_total
+            .record(response_files.len() as u64, &[]);
+    }
     let response = SyncResponse {
         base,
-        files: wire_files(root, &local_before)
-            .map_err(|error| TransportError::Json(error.to_string()))?,
+        files: response_files,
         snapshot: local_before,
     };
     encode_transport(&response)

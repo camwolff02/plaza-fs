@@ -9,6 +9,11 @@ pub mod mvp;
 pub mod observability;
 pub mod transport;
 
+#[cfg(feature = "otel-export")]
+pub mod telemetry;
+#[cfg(feature = "otel-export")]
+pub mod telemetry_metrics;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::fmt::{Display, Formatter};
