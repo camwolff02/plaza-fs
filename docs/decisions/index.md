@@ -16,3 +16,4 @@ Design and process decisions that still constrain the work, one concept each.
   capabilities, future-access revocation, and encrypted storage-only replicas
 * [ADR-0007](adr-0007-two-peer-folder-sync-mvp.md) - two-peer folder-sync MVP with explicit
   security and filesystem exclusions
+* [ADR-0008](adr-0008-opt-in-telemetry.md) - opt-in debug telemetry and its privacy boundary

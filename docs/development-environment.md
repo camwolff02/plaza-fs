@@ -4,7 +4,7 @@ title: "Reproducible development environment"
 description: "How Plaza FS uses devenv to provide its Rust, TypeScript, and Tauri toolchain across supported developer machines."
 tags: [development, devenv, nix, tauri]
 status: draft
-generated: { by: lumo, at: "2026-12-18T06:10:00Z" }
+generated: { by: codex/gpt-6.1-terra, at: "2026-12-18T07:40:00Z" }
 sources:
   - id: devenv-start
     resource: https://devenv.sh/getting-started/
@@ -110,6 +110,55 @@ using the documented `curl | sh` invocation.
 The installed application does not require a system service, reverse proxy, domain, Docker, or
 mesh VPN. A two-PC test still requires both desktop applications to remain open while using the
 manual Sync now action; the bounded MVP has no background synchronization.
+
+## Optional debug telemetry
+
+The `otel-export` Cargo feature enables the debug telemetry exporter. Set
+`PLAZA_OTEL_ENDPOINT` to an OTLP gRPC collector endpoint to opt in; without it diagnostics stay
+local. The following example uses Docker and the OpenTelemetry Collector's debug exporter to
+inspect received telemetry on the collector host:
+
+```sh
+cat > collector.yaml <<'EOF'
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+exporters:
+  debug:
+    verbosity: basic
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      exporters: [debug]
+    metrics:
+      receivers: [otlp]
+      exporters: [debug]
+    logs:
+      receivers: [otlp]
+      exporters: [debug]
+EOF
+docker run --rm -p 127.0.0.1:4317:4317 \
+  -v "$PWD/collector.yaml:/etc/otelcol/config.yaml:ro" \
+  otel/opentelemetry-collector:0.120.0
+```
+
+In another terminal, use an existing Plaza state directory with a debug build:
+
+```sh
+PLAZA_OTEL_ENDPOINT=http://127.0.0.1:4317 cargo run --features otel-export --bin plaza -- status /path/to/state
+```
+
+For a remote collector, run the same collector command on the remote host, then establish an SSH
+forward from the client with `ssh -N -L 4317:127.0.0.1:4317 user@collector-host` and use the
+same endpoint on the client. SSH access controls and the collector host's logs govern access and
+retention. The exporter sends bounded operation data and excludes paths, names, file contents,
+peer identifiers, addresses, and free-form errors. When telemetry is enabled, a random trace
+identifier is also sent to the authorized sync peer to link the two sides of the operation.
+Release builds use local diagnostics. See
+[ADR-0008](decisions/adr-0008-opt-in-telemetry.md).
 
 ## Platform verification
 

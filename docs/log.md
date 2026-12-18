@@ -86,3 +86,5 @@
 - **Creation**: Bundle initialized: root index, conventions, glossary, ticket conventions,
   SRS skeleton, four ADRs (OKF v0.3, research-before-design, multi-harness infrastructure,
   codex privacy boundary), and the research plan for epic `pf-vru5`.
+
+- 2026-12-18: Created ADR-0008 for opt-in debug telemetry.

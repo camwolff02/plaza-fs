@@ -46,6 +46,15 @@ impl OtelGuards {
     }
 }
 
+/// Emit a bounded diagnostic without accepting user-derived fields.
+pub fn record_sync_result(success: bool) {
+    if success {
+        tracing::info!(target: "plaza_telemetry_safe", operation = "sync", outcome = "ok", "sync completed");
+    } else {
+        tracing::info!(target: "plaza_telemetry_safe", operation = "sync", outcome = "error", "sync completed");
+    }
+}
+
 fn protocol_from_scheme(endpoint: &str) -> Option<Protocol> {
     let lowered = endpoint.to_ascii_lowercase();
     if lowered.starts_with("http://") || lowered.starts_with("https://") {
@@ -158,7 +167,15 @@ fn init_otel(endpoint: &str) -> Result<OtelGuards, Box<dyn std::error::Error + S
                         && metadata.target().starts_with("plaza_fs::")
                         && matches!(
                             metadata.name(),
-                            "plaza.sync" | "plaza.apply" | "plaza.snapshot" | "plaza.connect"
+                            "plaza.sync"
+                                | "plaza.apply"
+                                | "plaza.snapshot"
+                                | "plaza.connect"
+                                | "plaza.handshake"
+                                | "plaza.transfer"
+                                | "plaza.conflict"
+                                | "plaza.transport.request"
+                                | "plaza.receive"
                         )
                 },
             )),

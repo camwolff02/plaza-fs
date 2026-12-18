@@ -189,28 +189,34 @@ pub async fn synchronize(state_dir: PathBuf, address: &str) -> Result<(), MvpErr
         operation = "sync",
         outcome = tracing::field::Empty
     );
-    let _entered = span.enter();
-    let config = load_config(&state_dir)?;
-    let request = encode_request(&config.folder)?;
-    let transport = open_transport(state_dir.clone(), &config).await?;
-    let address = IrohTransport::parse_node_address(address).map_err(transport_error)?;
-    let remote_id = address.id.to_string();
-    let response = transport
-        .request(address, request)
-        .await
-        .map_err(transport_error)?;
-    transport.close().await;
-    let response: SyncResponse =
-        serde_json::from_slice(&response).map_err(|error| MvpError(error.to_string()))?;
-    let config = load_config(&state_dir)?;
-    let result = apply_remote(
-        &config.folder,
-        &response.base,
-        &response.snapshot,
-        response.files,
-        &remote_id,
-    );
+    use tracing::Instrument as _;
+    let result = async {
+        let config = load_config(&state_dir)?;
+        let request = encode_request(&config.folder)?;
+        let transport = open_transport(state_dir.clone(), &config).await?;
+        let address = IrohTransport::parse_node_address(address).map_err(transport_error)?;
+        let remote_id = address.id.to_string();
+        let response = transport
+            .request(address, request)
+            .await
+            .map_err(transport_error)?;
+        transport.close().await;
+        let response: SyncResponse =
+            serde_json::from_slice(&response).map_err(|error| MvpError(error.to_string()))?;
+        let config = load_config(&state_dir)?;
+        apply_remote(
+            &config.folder,
+            &response.base,
+            &response.snapshot,
+            response.files,
+            &remote_id,
+        )
+    }
+    .instrument(span.clone())
+    .await;
     span.record("outcome", if result.is_ok() { "ok" } else { "error" });
+    #[cfg(feature = "otel-export")]
+    crate::telemetry::record_sync_result(result.is_ok());
     #[cfg(feature = "otel-export")]
     {
         use crate::telemetry_metrics::{OUTCOME_OK, metrics, outcome_attribute};
@@ -291,8 +297,8 @@ fn encode_request(root: &Path) -> Result<Vec<u8>, MvpError> {
             request
                 .files
                 .iter()
-                .map(|file| file.bytes.len() as u64)
-                .sum::<u64>(),
+                .map(|file| u64::try_from(file.bytes.len()).unwrap_or(u64::MAX))
+                .fold(0_u64, u64::saturating_add),
             &[],
         );
     }
@@ -330,7 +336,7 @@ fn apply_remote(
             ReconcileAction::Download { path, entry } => {
                 #[cfg(feature = "otel-export")]
                 {
-                    installed += 1;
+                    installed = installed.saturating_add(1);
                 }
                 let file = files.get(path.as_str()).ok_or_else(|| {
                     MvpError(format!("missing remote bytes for {}", path.as_str()))
@@ -344,9 +350,11 @@ fn apply_remote(
             } => {
                 #[cfg(feature = "otel-export")]
                 {
-                    installed += 1;
-                    conflicts += 1;
+                    installed = installed.saturating_add(1);
+                    conflicts = conflicts.saturating_add(1);
                 }
+                let conflict_span = tracing::info_span!("plaza.conflict");
+                let _entered_conflict = conflict_span.enter();
                 let file = files.get(entry.path.as_str()).ok_or_else(|| {
                     MvpError(format!("missing remote bytes for {}", entry.path.as_str()))
                 })?;
@@ -407,13 +415,13 @@ fn handle_sync(root: &Path, request: TransportRequest) -> Result<Vec<u8>, Transp
         metrics().bytes_transferred_total.record(
             response_files
                 .iter()
-                .map(|file| file.bytes.len() as u64)
-                .sum::<u64>(),
+                .map(|file| u64::try_from(file.bytes.len()).unwrap_or(u64::MAX))
+                .fold(0_u64, u64::saturating_add),
             &[],
         );
         metrics()
             .files_synced_total
-            .record(response_files.len() as u64, &[]);
+            .record(u64::try_from(response_files.len()).unwrap_or(u64::MAX), &[]);
     }
     let response = SyncResponse {
         base,

@@ -75,6 +75,9 @@ struct RequestFrame {
     repository_id: String,
     device_id: String,
     payload: Vec<u8>,
+    #[cfg(all(feature = "otel-export", debug_assertions))]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    traceparent: Option<String>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -97,13 +100,6 @@ impl IrohTransport {
             .await
             .map_err(|error| TransportError::Iroh(error.to_string()))?;
         endpoint.online().await;
-        #[cfg(feature = "otel-export")]
-        {
-            use crate::telemetry_metrics::metrics;
-            metrics()
-                .connect_attempts_total
-                .record(1, &[crate::telemetry_metrics::outcome_attribute("ok")]);
-        }
         Ok(Self {
             endpoint,
             repository_id: config.repository_id,
@@ -134,69 +130,83 @@ impl IrohTransport {
             payload_bytes = payload.len(),
             outcome = tracing::field::Empty
         );
-        let _entered = span.enter();
-        if payload.len() > MAX_FRAME_BYTES {
-            return Err(TransportError::LimitExceeded);
-        }
-        if !self.allowed_peers.contains(&address.id.to_string()) {
-            return Err(TransportError::Unauthorized);
-        }
-        let connect_span = tracing::info_span!(
-            "plaza.connect",
-            operation = "connect",
-            outcome = tracing::field::Empty
-        );
-        let connection = {
-            let _entered_connect = connect_span.enter();
-            let connection = self
-                .endpoint
-                .connect(address, ALPN)
+        use tracing::Instrument as _;
+        let result = async {
+            if payload.len() > MAX_FRAME_BYTES {
+                return Err(TransportError::LimitExceeded);
+            }
+            if !self.allowed_peers.contains(&address.id.to_string()) {
+                return Err(TransportError::Unauthorized);
+            }
+            let connect_span = tracing::info_span!(
+                "plaza.connect",
+                operation = "connect",
+                outcome = tracing::field::Empty
+            );
+            let connection = {
+                let connection = self
+                    .endpoint
+                    .connect(address, ALPN)
+                    .instrument(connect_span.clone())
+                    .await
+                    .map_err(|error| {
+                        #[cfg(feature = "otel-export")]
+                        {
+                            use crate::telemetry_metrics::metrics;
+                            metrics()
+                                .connect_attempts_total
+                                .record(1, &[crate::telemetry_metrics::outcome_attribute("error")]);
+                        }
+                        connect_span.record("outcome", "error");
+                        TransportError::Iroh(error.to_string())
+                    })?;
+                connect_span.record("outcome", "ok");
+                #[cfg(feature = "otel-export")]
+                crate::telemetry_metrics::metrics()
+                    .connect_attempts_total
+                    .record(1, &[crate::telemetry_metrics::outcome_attribute("ok")]);
+                connection
+            };
+            let remote_id = connection.remote_id().to_string();
+            if !self.allowed_peers.contains(&remote_id) {
+                return Err(TransportError::Unauthorized);
+            }
+            let frame = RequestFrame {
+                version: PROTOCOL_VERSION,
+                repository_id: self.repository_id.clone(),
+                device_id: self.device_id(),
+                payload,
+                #[cfg(all(feature = "otel-export", debug_assertions))]
+                traceparent: current_traceparent(),
+            };
+            let encoded = encode(&frame)?;
+            let (mut send, mut receive) = connection
+                .open_bi()
+                .instrument(tracing::info_span!("plaza.handshake"))
                 .await
-                .map_err(|error| {
-                    #[cfg(feature = "otel-export")]
-                    {
-                        use crate::telemetry_metrics::metrics;
-                        metrics()
-                            .connect_attempts_total
-                            .record(1, &[crate::telemetry_metrics::outcome_attribute("error")]);
-                    }
-                    connect_span.record("outcome", "error");
-                    TransportError::Iroh(error.to_string())
-                })?;
-            connect_span.record("outcome", "ok");
-            connection
-        };
-        let remote_id = connection.remote_id().to_string();
-        if !self.allowed_peers.contains(&remote_id) {
-            return Err(TransportError::Unauthorized);
+                .map_err(|error| TransportError::Iroh(error.to_string()))?;
+            send.write_all(&encoded)
+                .instrument(tracing::info_span!("plaza.transfer"))
+                .await
+                .map_err(|error| TransportError::Iroh(error.to_string()))?;
+            send.finish()
+                .map_err(|error| TransportError::Iroh(error.to_string()))?;
+            let bytes = receive
+                .read_to_end(MAX_FRAME_BYTES)
+                .instrument(tracing::info_span!("plaza.transfer"))
+                .await
+                .map_err(|error| TransportError::Iroh(error.to_string()))?;
+            connection.close(0_u32.into(), b"complete");
+            let response: ResponseFrame = decode(&bytes)?;
+            if !response.accepted {
+                return Err(TransportError::Unauthorized);
+            }
+            Ok(response.payload)
         }
-        let frame = RequestFrame {
-            version: PROTOCOL_VERSION,
-            repository_id: self.repository_id.clone(),
-            device_id: self.device_id(),
-            payload,
-        };
-        let encoded = encode(&frame)?;
-        let (mut send, mut receive) = connection
-            .open_bi()
-            .await
-            .map_err(|error| TransportError::Iroh(error.to_string()))?;
-        send.write_all(&encoded)
-            .await
-            .map_err(|error| TransportError::Iroh(error.to_string()))?;
-        send.finish()
-            .map_err(|error| TransportError::Iroh(error.to_string()))?;
-        let bytes = receive
-            .read_to_end(MAX_FRAME_BYTES)
-            .await
-            .map_err(|error| TransportError::Iroh(error.to_string()))?;
-        connection.close(0_u32.into(), b"complete");
-        let response: ResponseFrame = decode(&bytes)?;
-        if !response.accepted {
-            return Err(TransportError::Unauthorized);
-        }
-        span.record("outcome", "ok");
-        Ok(response.payload)
+        .instrument(span.clone())
+        .await;
+        span.record("outcome", if result.is_ok() { "ok" } else { "error" });
+        result
     }
 
     pub async fn serve_once<F>(&self, handler: F) -> Result<(), TransportError>
@@ -270,6 +280,10 @@ impl IrohTransport {
         if frame.payload.len() > MAX_FRAME_BYTES {
             return Err(TransportError::LimitExceeded);
         }
+        #[cfg(all(feature = "otel-export", debug_assertions))]
+        let receive_span = receive_trace_span(frame.traceparent.as_deref());
+        #[cfg(all(feature = "otel-export", debug_assertions))]
+        let _entered = receive_span.enter();
         let response = handler(TransportRequest {
             remote_id,
             payload: frame.payload,
@@ -279,6 +293,31 @@ impl IrohTransport {
         }
         Ok(response)
     }
+}
+
+#[cfg(all(feature = "otel-export", debug_assertions))]
+fn current_traceparent() -> Option<String> {
+    use opentelemetry::propagation::TextMapPropagator as _;
+    use tracing_opentelemetry::OpenTelemetrySpanExt as _;
+    let mut carrier = std::collections::HashMap::new();
+    opentelemetry_sdk::propagation::TraceContextPropagator::new()
+        .inject_context(&tracing::Span::current().context(), &mut carrier);
+    carrier.remove("traceparent")
+}
+
+#[cfg(all(feature = "otel-export", debug_assertions))]
+fn receive_trace_span(traceparent: Option<&str>) -> tracing::Span {
+    use opentelemetry::propagation::TextMapPropagator as _;
+    use tracing_opentelemetry::OpenTelemetrySpanExt as _;
+    let span = tracing::info_span!("plaza.receive");
+    if let Some(value) = traceparent.filter(|value| value.len() <= 128) {
+        let mut carrier = std::collections::HashMap::new();
+        carrier.insert("traceparent".to_owned(), value.to_owned());
+        let context =
+            opentelemetry_sdk::propagation::TraceContextPropagator::new().extract(&carrier);
+        span.set_parent(context);
+    }
+    span
 }
 
 fn encode<T>(value: &T) -> Result<Vec<u8>, TransportError>
@@ -324,6 +363,56 @@ fn load_or_create_secret(state_dir: &Path) -> Result<SecretKey, TransportError> 
 
 #[cfg(test)]
 mod tests {
+    #[cfg(all(feature = "otel-export", debug_assertions))]
+    #[test]
+    fn traceparent_links_receiver_to_sender() {
+        use opentelemetry::trace::TracerProvider as _;
+        use opentelemetry_sdk::trace::in_memory_exporter::InMemorySpanExporterBuilder;
+        use tracing_subscriber::prelude::*;
+        let exporter = InMemorySpanExporterBuilder::new().build();
+        let provider = opentelemetry_sdk::trace::SdkTracerProvider::builder()
+            .with_simple_exporter(exporter.clone())
+            .build();
+        let subscriber = tracing_subscriber::registry()
+            .with(tracing_opentelemetry::layer().with_tracer(provider.tracer("test")));
+        tracing::subscriber::with_default(subscriber, || {
+            let sender = tracing::info_span!("sender");
+            let parent = sender
+                .in_scope(super::current_traceparent)
+                .expect("traceparent");
+            let receiver = super::receive_trace_span(Some(&parent));
+            receiver.in_scope(|| {});
+            drop(receiver);
+            drop(sender);
+        });
+        provider.force_flush().expect("flush");
+        let spans = exporter.get_finished_spans().expect("spans");
+        let sender = spans.iter().find(|s| s.name == "sender").expect("sender");
+        let receiver = spans
+            .iter()
+            .find(|s| s.name == "plaza.receive")
+            .expect("receiver");
+        assert_eq!(
+            sender.span_context.trace_id(),
+            receiver.span_context.trace_id()
+        );
+        assert_eq!(sender.span_context.span_id(), receiver.parent_span_id);
+    }
+
+    #[test]
+    fn request_frame_accepts_legacy_and_optional_trace_context() {
+        let legacy = br#"{"version":1,"repository_id":"r","device_id":"d","payload":[]}"#;
+        let frame: super::RequestFrame = serde_json::from_slice(legacy).expect("legacy frame");
+        #[cfg(all(feature = "otel-export", debug_assertions))]
+        assert!(frame.traceparent.is_none());
+        let _ = frame;
+        let extended = br#"{"version":1,"repository_id":"r","device_id":"d","payload":[],"traceparent":"00-0123456789abcdef0123456789abcdef-0123456789abcdef-01"}"#;
+        let frame: super::RequestFrame = serde_json::from_slice(extended).expect("extended frame");
+        #[cfg(all(feature = "otel-export", debug_assertions))]
+        assert!(frame.traceparent.is_some());
+        let _ = frame;
+    }
+
     use super::*;
     use std::time::{SystemTime, UNIX_EPOCH};
 
