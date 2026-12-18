@@ -19,3 +19,7 @@ Provide agent-operable commands to configure, check, apply and reload developmen
 **2026-12-18T08:02:09Z**
 
 Signed frontend update verified over local HTTP with configure, check, apply and status. Remaining: live desktop reload IPC, shared mixed-artifact transaction integration and remote-host verification.
+
+**2026-12-18T08:10:45Z**
+
+CLI uses shared transaction and supports reload and restart acknowledgments. Verified combined signed update over local Docker network; real stripped Plaza binary ran after flash and corrupt artifact was rejected. Desktop reload and installer size fix remain under verification.
