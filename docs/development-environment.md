@@ -77,6 +77,8 @@ A development-only build flavor and update channel exist for multi-platform iter
 are temporary scaffolding (tickets pf-oirg and pf-gz91) and are retired when distribution and
 telemetry move onto Plaza's own architecture; release builds compile without any of it.
 
+* `scripts/install-dev.sh <prefix>` builds and installs the development CLI tools into
+  `<prefix>/bin` and creates `<prefix>/state` without requiring a desktop shell.
 * `plaza-dev` builds the UI and the `plaza-dev` publishing tool with the `dev-channel` cargo
   feature.
 * `plaza-dev-build` builds a dev-flavored `Plaza.app` on macOS (the `dev-channel` feature is
