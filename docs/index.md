@@ -22,6 +22,8 @@ agent or a new collaborator.
 
 * [Documentation conventions](okf-conventions.md) - how this bundle is written and
   maintained, using OKF v0.3 fully.
+* [Reproducible development environment](development-environment.md) - devenv setup and
+  project commands for the Rust and Tauri toolchain.
 * [Glossary](glossary.md) - the project vocabulary, one entry per term.
 * [Ticket conventions](tickets.md) - how work is tracked in `.tickets/` and driven by
   `scripts/tk`.

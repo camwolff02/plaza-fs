@@ -2,6 +2,9 @@
 
 ## 2026-12-17
 
+- **Creation**: Added the project devenv contract and documented Nix-provided Linux Tauri
+  dependencies for ticket `pf-cotw`.
+
 - **Creation**: Added cited UI, native-filesystem, observability, self-hosted app, and Supernote
   findings for tickets `pf-yh5r`, `pf-enxw`, `pf-ay31`, `pf-d7nb`, `pf-nklr`, and `pf-tvow`.
 

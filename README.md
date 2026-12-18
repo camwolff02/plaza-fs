@@ -53,7 +53,22 @@ cargo build       # build the in-memory core prototype
 scripts/check     # the gate: validates docs/ (OKF v0.3), then fmt, clippy, tests
 ```
 
-Rust 1.90+ (edition 2024), `uv` for the docs validator, no system dependencies yet.
+Use [devenv](docs/development-environment.md) for the supported development toolchain. It
+provides Rust, Node.js, pnpm, and the Linux Tauri build dependencies. After installing Nix and
+devenv on a machine, run `devenv shell`, `plaza-setup`, and `plaza-check`.
+
+## Demo installation
+
+The current distribution path builds the Tauri AppImage inside devenv and installs it to the
+user's local bin directory, without a system package manager:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/camwolff02/plaza-fs/main/scripts/install-demo.sh | sh
+```
+
+Review the script before piping it to a shell. It requires Nix, devenv, and Git, clones the
+public repository, and builds the currently selected `PLAZA_REF` (default `main`). Signed release
+artifacts and checksum verification remain future release work.
 
 ## Prototype CLI
 
