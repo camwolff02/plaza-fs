@@ -47,7 +47,7 @@ fi
   if [ "$plaza_system" = "Darwin" ]; then
     devenv shell -- pnpm --dir apps/plaza-ui tauri build --bundles app
   else
-    devenv shell -- cargo build --release --manifest-path apps/plaza-ui/src-tauri/Cargo.toml
+    devenv shell -- pnpm --dir apps/plaza-ui tauri build --no-bundle
   fi
 )
 

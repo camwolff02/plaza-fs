@@ -55,3 +55,11 @@ Revised the source-build installer to build the native Tauri binary and install 
 **2026-12-18T03:08:07Z**
 
 2026-12-18: installer now rejects unrelated/non-checkout paths and dirty checkouts before updating; launcher is written to a temporary file then atomically renamed. Shell syntax and full gate pass.
+
+**2026-12-18T03:12:17Z**
+
+2026-12-18: installer-produced Linux app opened to localhost connection refused. Investigating production asset embedding; switching Linux from cargo build to Tauri CLI production build if validated.
+
+**2026-12-18T03:17:05Z**
+
+2026-12-18: changed Linux installer from cargo build to ; Tauri CLI production build completed successfully and runs beforeBuildCommand/frontendDist packaging.
