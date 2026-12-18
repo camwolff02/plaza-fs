@@ -4,7 +4,7 @@ title: "Reproducible development environment"
 description: "How Plaza FS uses devenv to provide its Rust, TypeScript, and Tauri toolchain across supported developer machines."
 tags: [development, devenv, nix, tauri]
 status: draft
-generated: { by: codex/gpt-6.1-terra, at: "2026-12-18T07:40:00Z" }
+generated: { by: codex/gpt-6.1-terra, at: "2026-12-18T08:00:00Z" }
 sources:
   - id: devenv-start
     resource: https://devenv.sh/getting-started/
@@ -77,11 +77,14 @@ A development-only build flavor and update channel exist for multi-platform iter
 are temporary scaffolding (tickets pf-oirg and pf-gz91) and are retired when distribution and
 telemetry move onto Plaza's own architecture; release builds compile without any of it.
 
+* `scripts/install-dev.sh <prefix>` builds and installs the development CLI tools into
+  `<prefix>/bin` and creates `<prefix>/state` without requiring a desktop shell.
 * `plaza-dev` builds the UI and the `plaza-dev` publishing tool with the `dev-channel` cargo
   feature.
-* `plaza-dev-build` builds a dev-flavored `Plaza.app` on macOS (the `dev-channel` feature is
-  passed to the Tauri build).
-* `plaza-dev-run` runs the Tauri shell in development mode with the channel enabled.
+* `plaza-dev-build` builds a development application bundle on macOS or Debian and RPM packages
+  on Linux, passing the `dev-channel` feature to the Tauri build.
+* `plaza-dev-run` runs the Tauri shell in development mode with the channel and optional
+  telemetry exporter enabled. Set `PLAZA_OTEL_ENDPOINT` to opt in to export.
 * `scripts/dev-keygen.sh` creates an ed25519 signing key at `~/.config/plaza/dev-channel.key`
   (0600, never committed) and prints the public key.
 * `scripts/dev-publish.sh --version <v>` builds the frontend, bundles it, signs a manifest, and
