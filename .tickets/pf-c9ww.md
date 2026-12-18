@@ -1,6 +1,6 @@
 ---
 id: pf-c9ww
-status: in_progress
+status: closed
 deps: []
 links: []
 created: 2026-12-18T00:15:28Z
@@ -31,3 +31,7 @@ Revised the source-build installer to build the native Tauri binary and install 
 **2026-12-18T01:38:28Z**
 
 2026-12-18: devenv plaza-package produced verified local Debian and RPM bundles. Fresh remote curl-pipe-sh installation remains unverified in this worktree.
+
+**2026-12-18T01:45:33Z**
+
+2026-12-18: source installer smoke-tested from a fresh local clone into /tmp; it built the frontend and native binary and installed a launcher. No GUI was launched.
