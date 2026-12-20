@@ -50,6 +50,52 @@ fn error(message: impl Into<String>) -> DevError {
     DevError(message.into())
 }
 
+/// An OS-backed lock preventing concurrent update transactions across processes.
+pub struct UpdateLock {
+    _file: fs::File,
+}
+
+impl Drop for UpdateLock {
+    fn drop(&mut self) {
+        let _ = self._file.unlock();
+    }
+}
+
+fn try_lock_file(path: &Path) -> Result<UpdateLock, DevError> {
+    let mut options = fs::OpenOptions::new();
+    options.create(true).truncate(false).read(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(0o600);
+    }
+    let file = options.open(path).map_err(|failure| failure.to_string())?;
+    match file.try_lock() {
+        Ok(()) => Ok(UpdateLock { _file: file }),
+        Err(std::fs::TryLockError::WouldBlock) => {
+            Err(error("another update is already in progress"))
+        }
+        Err(std::fs::TryLockError::Error(failure)) => Err(error(failure.to_string())),
+    }
+}
+
+/// Attempts to acquire the per-install update lock without waiting.
+pub fn try_lock_updates(state_dir: &Path) -> Result<UpdateLock, DevError> {
+    fs::create_dir_all(state_dir).map_err(|failure| failure.to_string())?;
+    try_lock_file(&state_dir.join("update.lock"))
+}
+
+fn try_lock_backend(executable: &Path) -> Result<UpdateLock, DevError> {
+    let parent = executable
+        .parent()
+        .ok_or_else(|| error("backend executable has no parent directory"))?;
+    let name = executable
+        .file_name()
+        .ok_or_else(|| error("backend executable has no file name"))?
+        .to_string_lossy();
+    try_lock_file(&parent.join(format!(".{name}.update.lock")))
+}
+
 /// Configuration persisted in the application data directory.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -88,6 +134,19 @@ pub struct Manifest {
     pub frontend: Option<Artifact>,
     #[serde(default)]
     pub backend: Option<Artifact>,
+}
+
+/// Determines whether all artifacts named by a manifest were applied.
+pub fn update_is_current(
+    manifest: &Manifest,
+    frontend: Option<&str>,
+    applied: Option<&str>,
+) -> bool {
+    if manifest.backend.is_some() {
+        applied == Some(manifest.version.as_str())
+    } else {
+        frontend == Some(manifest.version.as_str())
+    }
 }
 
 /// The signed envelope stored at `manifest.json`.
@@ -367,6 +426,17 @@ pub fn install_frontend(
     let version = safe_version_dir(version)?;
     let root = frontend_root(state_dir);
     fs::create_dir_all(&root).map_err(|error| error.to_string())?;
+    let target = root.join(&version);
+    if target.exists() {
+        if read_pointer(&root, CURRENT_FILE).as_deref() == Some(version.as_str())
+            || read_pointer(&root, PREVIOUS_FILE).as_deref() == Some(version.as_str())
+        {
+            return Err(error(
+                "cannot overwrite an active or rollback frontend version",
+            ));
+        }
+        fs::remove_dir_all(&target).map_err(|failure| failure.to_string())?;
+    }
     let staging = root.join(format!(".staging-{version}"));
     if staging.exists() {
         fs::remove_dir_all(&staging).map_err(|error| error.to_string())?;
@@ -386,11 +456,10 @@ pub fn install_frontend(
         let _ = fs::remove_dir_all(&staging);
         return Err(error);
     }
-    let target = root.join(&version);
-    if target.exists() {
-        fs::remove_dir_all(&target).map_err(|error| error.to_string())?;
+    if let Err(failure) = fs::rename(&staging, &target) {
+        let _ = fs::remove_dir_all(&staging);
+        return Err(failure.into());
     }
-    fs::rename(&staging, &target).map_err(|error| error.to_string())?;
     let previous = read_pointer(&root, CURRENT_FILE);
     if let Some(previous) = previous
         && previous != version
@@ -420,6 +489,10 @@ pub fn previous_frontend(state_dir: &Path) -> Option<String> {
 
 /// Swaps the `current` pointer back to the `previous` frontend.
 pub fn rollback_frontend(state_dir: &Path) -> Result<Option<String>, DevError> {
+    let _update_lock = try_lock_updates(state_dir)?;
+    if state_dir.join(FRONTEND_CHECKPOINT).exists() {
+        return Err(error("another update is still pending"));
+    }
     let root = frontend_root(state_dir);
     let previous = match read_pointer(&root, PREVIOUS_FILE) {
         Some(previous) => previous,
@@ -454,6 +527,7 @@ fn looks_like_executable(bytes: &[u8]) -> bool {
 /// beside it as `<name>.old` and recording a pending marker until the new
 /// binary confirms a healthy startup.
 pub fn apply_backend(exe: &Path, bytes: &[u8]) -> Result<(), DevError> {
+    let _backend_lock = try_lock_backend(exe)?;
     if bytes.len() > MAX_ARTIFACT_BYTES {
         return Err(error("backend artifact exceeds the size limit"));
     }
@@ -461,19 +535,35 @@ pub fn apply_backend(exe: &Path, bytes: &[u8]) -> Result<(), DevError> {
         return Err(error("backend artifact is not an executable"));
     }
     let old = exe.with_extension("old");
+    let marker = exe.with_extension("pending");
+    if marker.exists() {
+        return Err(error("backend update already pending"));
+    }
+
     let staging = exe.with_extension("new");
     fs::write(&staging, bytes).map_err(|error| error.to_string())?;
-    set_executable(&staging)?;
-    if old.exists() {
-        fs::remove_file(&old).map_err(|error| error.to_string())?;
+    if let Err(failure) = set_executable(&staging) {
+        let _ = fs::remove_file(&staging);
+        return Err(failure);
     }
-    fs::rename(exe, &old).map_err(|error| error.to_string())?;
-    if let Err(error) = fs::rename(&staging, exe) {
-        let _ = fs::rename(&old, exe);
+    if old.exists() {
+        let _ = fs::remove_file(&staging);
+        return Err(error("backend backup already exists"));
+    }
+    if let Err(failure) = fs::write(&marker, b"pending") {
+        let _ = fs::remove_file(&staging);
+        return Err(failure.to_string().into());
+    }
+    if let Err(error) = fs::rename(exe, &old) {
+        let _ = fs::remove_file(&marker);
+        let _ = fs::remove_file(&staging);
         return Err(error.to_string().into());
     }
-    let marker = exe.with_extension("pending");
-    let _ = fs::write(&marker, b"pending");
+    if let Err(error) = fs::rename(&staging, exe) {
+        let rollback = rollback_backend(exe);
+        let _ = fs::remove_file(&staging);
+        return rollback.and(Err(error.to_string().into()));
+    }
     Ok(())
 }
 
@@ -497,13 +587,11 @@ pub fn backend_pending(exe: &Path) -> bool {
     exe.with_extension("pending").exists()
 }
 
-/// Clears the pending marker and discards the backup after a healthy start.
+/// Clears the pending marker after startup; the supervisor retains the backup until the health window passes.
 pub fn confirm_backend(exe: &Path) {
     let marker = exe.with_extension("pending");
-    let old = exe.with_extension("old");
     if marker.exists() {
         let _ = fs::remove_file(&marker);
-        let _ = fs::remove_file(&old);
     }
 }
 
@@ -515,14 +603,306 @@ pub fn rollback_backend(exe: &Path) -> Result<bool, DevError> {
         return Ok(false);
     }
     let current = exe.to_path_buf();
-    fs::rename(&current, exe.with_extension("failed")).map_err(|error| error.to_string())?;
+    let failed = exe.with_extension("failed");
+    if current.exists() {
+        if failed.exists() {
+            return Err(error("failed backend recovery file already exists"));
+        }
+        fs::rename(&current, &failed).map_err(|failure| failure.to_string())?;
+    }
     if let Err(error) = fs::rename(&old, &current) {
-        let _ = fs::rename(exe.with_extension("failed"), &current);
+        if failed.exists() {
+            let _ = fs::rename(&failed, &current);
+        }
         return Err(error.to_string().into());
     }
     let _ = fs::remove_file(&marker);
-    let _ = fs::remove_file(exe.with_extension("failed"));
+    let _ = fs::remove_file(failed);
     Ok(true)
+}
+
+/// Restores an update left pending without its stable supervisor.
+pub fn recover_pending_backend(state_dir: &Path, exe: &Path) -> Result<bool, DevError> {
+    let _update_lock = try_lock_updates(state_dir)?;
+    recover_pending_backend_with_lock(state_dir, exe, &_update_lock)
+}
+
+pub fn recover_pending_backend_with_lock(
+    state_dir: &Path,
+    exe: &Path,
+    _update_lock: &UpdateLock,
+) -> Result<bool, DevError> {
+    let _backend_lock = try_lock_backend(exe)?;
+    if backend_pending(exe) {
+        if rollback_backend(exe)? {
+            restore_frontend_checkpoint(state_dir)?;
+            return Ok(true);
+        }
+        fs::remove_file(exe.with_extension("pending")).map_err(|failure| failure.to_string())?;
+        match fs::remove_file(exe.with_extension("new")) {
+            Ok(()) => {}
+            Err(failure) if failure.kind() == std::io::ErrorKind::NotFound => {}
+            Err(failure) => return Err(failure.to_string().into()),
+        }
+        restore_frontend_checkpoint(state_dir)?;
+        return Ok(false);
+    }
+    let old = exe.with_extension("old");
+    if old.exists() {
+        if let Some(checkpoint) = load_frontend_checkpoint(state_dir)? {
+            if read_pointer(state_dir, "applied-version").as_deref()
+                == Some(checkpoint.target.as_str())
+            {
+                fs::remove_file(old).map_err(|failure| failure.to_string())?;
+                fs::remove_file(state_dir.join(FRONTEND_CHECKPOINT))
+                    .map_err(|failure| failure.to_string())?;
+                return Ok(false);
+            }
+            if rollback_backend(exe)? {
+                restore_frontend_checkpoint(state_dir)?;
+                return Ok(true);
+            }
+        }
+        return Err(error(
+            "backend backup exists without a recoverable update checkpoint",
+        ));
+    }
+    recover_frontend_checkpoint_with_lock(state_dir, _update_lock)?;
+    Ok(false)
+}
+
+fn restore_backend_and_restart(
+    exe: &Path,
+    state_dir: &Path,
+) -> Result<(std::process::Child, bool), DevError> {
+    if !rollback_backend(exe)? {
+        return Err(error("backend failed to start and no backup exists"));
+    }
+    restore_frontend_checkpoint(state_dir)?;
+    launch_backend(exe, state_dir)
+        .map(|child| (child, false))
+        .map_err(|failure| failure.to_string().into())
+}
+
+fn launch_backend(
+    executable: &Path,
+    state_dir: &Path,
+) -> Result<std::process::Child, std::io::Error> {
+    let mut command = std::process::Command::new(executable);
+    if let Ok(token) = fs::read_to_string(state_dir.join("supervisor.pending")) {
+        let token = token.trim();
+        if !token.is_empty() {
+            command.env("PLAZA_DEV_SUPERVISOR_TOKEN", token);
+        }
+    }
+    command.spawn()
+}
+
+const FRONTEND_CHECKPOINT: &str = "frontend-checkpoint.json";
+
+#[derive(Deserialize, Serialize)]
+struct FrontendCheckpoint {
+    current: Option<String>,
+    previous: Option<String>,
+    applied: Option<String>,
+    target: String,
+}
+
+fn load_frontend_checkpoint(state_dir: &Path) -> Result<Option<FrontendCheckpoint>, DevError> {
+    let checkpoint = state_dir.join(FRONTEND_CHECKPOINT);
+    match fs::read(checkpoint) {
+        Ok(bytes) => serde_json::from_slice(&bytes)
+            .map(Some)
+            .map_err(|failure| failure.to_string().into()),
+        Err(failure) if failure.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(failure) => Err(failure.to_string().into()),
+    }
+}
+
+fn save_frontend_checkpoint(state_dir: &Path, target: &str) -> Result<(), DevError> {
+    fs::create_dir_all(state_dir).map_err(|failure| failure.to_string())?;
+    let root = frontend_root(state_dir);
+    let checkpoint = FrontendCheckpoint {
+        current: read_pointer(&root, CURRENT_FILE),
+        previous: read_pointer(&root, PREVIOUS_FILE),
+        applied: read_pointer(state_dir, "applied-version"),
+        target: safe_version_dir(target)?,
+    };
+    let bytes = serde_json::to_vec(&checkpoint).map_err(|failure| failure.to_string())?;
+    let path = state_dir.join(FRONTEND_CHECKPOINT);
+    let staging = state_dir.join(format!("{FRONTEND_CHECKPOINT}.tmp"));
+    fs::write(&staging, bytes).map_err(|failure| failure.to_string())?;
+    if let Err(failure) = fs::rename(&staging, &path) {
+        let _ = fs::remove_file(staging);
+        return Err(failure.to_string().into());
+    }
+    Ok(())
+}
+
+/// Reconciles an interrupted frontend-only transaction after an application restart.
+pub fn recover_frontend_checkpoint(state_dir: &Path) -> Result<(), DevError> {
+    let _update_lock = try_lock_updates(state_dir)?;
+    recover_frontend_checkpoint_with_lock(state_dir, &_update_lock)
+}
+
+fn recover_frontend_checkpoint_with_lock(
+    state_dir: &Path,
+    _update_lock: &UpdateLock,
+) -> Result<(), DevError> {
+    let Some(checkpoint) = load_frontend_checkpoint(state_dir)? else {
+        return Ok(());
+    };
+    if read_pointer(state_dir, "applied-version").as_deref() == Some(checkpoint.target.as_str()) {
+        fs::remove_file(state_dir.join(FRONTEND_CHECKPOINT))
+            .map_err(|failure| failure.to_string().into())
+    } else {
+        restore_frontend_checkpoint(state_dir)
+    }
+}
+
+fn restore_frontend_checkpoint(state_dir: &Path) -> Result<(), DevError> {
+    let checkpoint_path = state_dir.join(FRONTEND_CHECKPOINT);
+    let Some(checkpoint) = load_frontend_checkpoint(state_dir)? else {
+        return Ok(());
+    };
+    let root = frontend_root(state_dir);
+    for (name, value) in [
+        (CURRENT_FILE, checkpoint.current),
+        (PREVIOUS_FILE, checkpoint.previous),
+    ] {
+        match value {
+            Some(version) => {
+                safe_version_dir(&version)?;
+                write_pointer(&root, name, &version)?;
+            }
+            None => match fs::remove_file(root.join(name)) {
+                Ok(()) => {}
+                Err(failure) if failure.kind() == std::io::ErrorKind::NotFound => {}
+                Err(failure) => return Err(failure.to_string().into()),
+            },
+        }
+    }
+    match checkpoint.applied {
+        Some(version) => write_pointer(state_dir, "applied-version", &version)?,
+        None => match fs::remove_file(state_dir.join("applied-version")) {
+            Ok(()) => {}
+            Err(failure) if failure.kind() == std::io::ErrorKind::NotFound => {}
+            Err(failure) => return Err(failure.to_string().into()),
+        },
+    }
+    fs::remove_file(checkpoint_path).map_err(|failure| failure.to_string().into())
+}
+
+/// Finalizes a short-lived CLI update after its health probe.
+pub fn finalize_cli_backend(state_dir: &Path, exe: &Path, healthy: bool) -> Result<(), DevError> {
+    let _update_lock = try_lock_updates(state_dir)?;
+    finalize_cli_backend_with_lock(state_dir, exe, healthy, &_update_lock)
+}
+
+pub fn finalize_cli_backend_with_lock(
+    state_dir: &Path,
+    exe: &Path,
+    healthy: bool,
+    _update_lock: &UpdateLock,
+) -> Result<(), DevError> {
+    let _backend_lock = try_lock_backend(exe)?;
+    if !backend_pending(exe) {
+        return Err(error("no backend update is pending"));
+    }
+    if !healthy {
+        if !rollback_backend(exe)? {
+            return Err(error("no backend backup exists"));
+        }
+        restore_frontend_checkpoint(state_dir)?;
+        return Err(error("CLI backend health check failed; update rolled back"));
+    }
+    fs::remove_file(exe.with_extension("pending")).map_err(|failure| failure.to_string())?;
+    fs::remove_file(exe.with_extension("old")).map_err(|failure| failure.to_string())?;
+    fs::remove_file(state_dir.join(FRONTEND_CHECKPOINT)).map_err(|failure| failure.to_string())?;
+    Ok(())
+}
+
+/// Launches a backend and restores its backup if an update fails to start.
+///
+/// This must be called by a stable launcher separate from the replaceable backend.
+/// The backend acknowledges startup by clearing its pending marker. The launcher
+/// retains the backup until the process remains alive for the health window.
+pub fn supervise_backend(
+    exe: &Path,
+    state_dir: &Path,
+    health_window: std::time::Duration,
+) -> Result<(std::process::Child, bool), DevError> {
+    let _update_lock = try_lock_updates(state_dir)?;
+    let _backend_lock = try_lock_backend(exe)?;
+    let mut pending = backend_pending(exe);
+    let old = exe.with_extension("old");
+    let mut recovered_before_swap = false;
+    if pending && !old.exists() {
+        let marker = exe.with_extension("pending");
+        fs::remove_file(marker).map_err(|failure| failure.to_string())?;
+        match fs::remove_file(exe.with_extension("new")) {
+            Ok(()) => {}
+            Err(failure) if failure.kind() == std::io::ErrorKind::NotFound => {}
+            Err(failure) => return Err(failure.to_string().into()),
+        }
+        restore_frontend_checkpoint(state_dir)?;
+        pending = false;
+        recovered_before_swap = true;
+    }
+    let launch = launch_backend(exe, state_dir);
+    let mut child = match launch {
+        Ok(child) => child,
+        Err(failure) if !pending => return Err(failure.to_string().into()),
+        Err(_) => return restore_backend_and_restart(exe, state_dir),
+    };
+    let started = std::time::Instant::now();
+    while started.elapsed() < health_window {
+        if child
+            .try_wait()
+            .map_err(|failure| failure.to_string())?
+            .is_some()
+        {
+            if !pending && !old.exists() {
+                return Err(error("backend exited during the health window"));
+            }
+            return restore_backend_and_restart(exe, state_dir);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    if !pending {
+        return Ok((child, !recovered_before_swap));
+    }
+    if backend_pending(exe) {
+        let _ = child.kill();
+        let _ = child.wait();
+        return restore_backend_and_restart(exe, state_dir);
+    }
+    if child
+        .try_wait()
+        .map_err(|failure| failure.to_string())?
+        .is_some()
+    {
+        if old.exists() {
+            return restore_backend_and_restart(exe, state_dir);
+        }
+        return Err(error("backend exited during the health window"));
+    }
+    if let Some(checkpoint) = load_frontend_checkpoint(state_dir)?
+        && read_pointer(state_dir, "applied-version").as_deref() != Some(checkpoint.target.as_str())
+    {
+        let _ = child.kill();
+        let _ = child.wait();
+        return restore_backend_and_restart(exe, state_dir);
+    }
+    if old.exists() {
+        fs::remove_file(old).map_err(|failure| failure.to_string())?;
+    }
+    match fs::remove_file(state_dir.join(FRONTEND_CHECKPOINT)) {
+        Ok(()) => {}
+        Err(failure) if failure.kind() == std::io::ErrorKind::NotFound => {}
+        Err(failure) => return Err(failure.to_string().into()),
+    }
+    Ok((child, true))
 }
 
 /// Joins an artifact path or URL against the endpoint base URL.
@@ -537,8 +917,7 @@ pub fn resolve_artifact_url(endpoint: &str, path: &str) -> String {
     )
 }
 
-/// Fetches a URL with a size cap. Uses the blocking reqwest client inside a
-/// blocking-friendly helper because the desktop app calls it from async tasks.
+/// Streams a URL response and rejects it before retaining more than `limit` bytes.
 pub async fn download(url: &str, limit: usize) -> Result<Vec<u8>, DevError> {
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(30))
@@ -555,11 +934,30 @@ pub async fn download(url: &str, limit: usize) -> Result<Vec<u8>, DevError> {
             response.status()
         )));
     }
-    let bytes = response.bytes().await.map_err(|error| error.to_string())?;
-    if bytes.len() > limit {
+    let maximum = u64::try_from(limit).map_err(|failure| failure.to_string())?;
+    if response
+        .content_length()
+        .is_some_and(|length| length > maximum)
+    {
         return Err(error("download exceeds the size limit"));
     }
-    Ok(bytes.to_vec())
+    let mut bytes = Vec::new();
+    let mut response = response;
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|failure| failure.to_string())?
+    {
+        let next_size = bytes
+            .len()
+            .checked_add(chunk.len())
+            .ok_or_else(|| error("download exceeds the size limit"))?;
+        if next_size > limit {
+            return Err(error("download exceeds the size limit"));
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
 }
 
 /// Downloads a manifest from `{endpoint}/manifest.json`.
@@ -589,6 +987,20 @@ pub async fn flash_update(
     public_key: &str,
     backend_path: Option<&Path>,
 ) -> Result<Manifest, DevError> {
+    let _update_lock = try_lock_updates(state_dir)?;
+    flash_update_with_lock(state_dir, endpoint, public_key, backend_path, &_update_lock).await
+}
+
+pub async fn flash_update_with_lock(
+    state_dir: &Path,
+    endpoint: &str,
+    public_key: &str,
+    backend_path: Option<&Path>,
+    _update_lock: &UpdateLock,
+) -> Result<Manifest, DevError> {
+    if let Some(path) = backend_path {
+        recover_pending_backend_with_lock(state_dir, path, _update_lock)?;
+    }
     let bytes = fetch_manifest(endpoint).await?;
     let manifest = verify_signed_manifest(&bytes, public_key)?;
     let frontend = match &manifest.frontend {
@@ -601,25 +1013,51 @@ pub async fn flash_update(
         Some(artifact) => Some(fetch_artifact(endpoint, artifact).await?),
         None => None,
     };
+    if backend.is_some() {
+        let path = backend_path
+            .ok_or_else(|| error("backend update requires an explicit executable path"))?;
+        let launcher = path
+            .parent()
+            .ok_or_else(|| error("backend has no parent directory"))?
+            .join("plaza-dev");
+        if !launcher.is_file() {
+            return Err(error(
+                "backend update requires an installed plaza-dev supervisor beside the backend",
+            ));
+        }
+    }
+    let checkpoint = state_dir.join(FRONTEND_CHECKPOINT);
+    if checkpoint.exists() {
+        return Err(error("another update is pending"));
+    }
+    save_frontend_checkpoint(state_dir, &manifest.version)?;
     let swapped = if let Some(bytes) = backend {
-        apply_backend(
-            backend_path
-                .ok_or_else(|| error("backend update requires an explicit executable path"))?,
-            &bytes,
-        )?;
+        let path = backend_path
+            .ok_or_else(|| error("backend update requires an explicit executable path"))?;
+        if let Err(failure) = apply_backend(path, &bytes) {
+            restore_frontend_checkpoint(state_dir)?;
+            return Err(failure);
+        }
         true
     } else {
         false
     };
-    if let Some(files) = frontend {
-        if let Err(failure) = install_frontend(state_dir, &manifest.version, &files) {
-            if swapped {
-                if let Some(path) = backend_path {
-                    rollback_backend(path)?;
-                }
-            }
-            return Err(failure);
+    let result = (|| {
+        if let Some(files) = frontend {
+            install_frontend(state_dir, &manifest.version, &files)?;
         }
+        write_pointer(state_dir, "applied-version", &manifest.version)?;
+        Ok::<(), DevError>(())
+    })();
+    if let Err(failure) = result {
+        if swapped && let Some(path) = backend_path {
+            rollback_backend(path)?;
+        }
+        restore_frontend_checkpoint(state_dir)?;
+        return Err(failure);
+    }
+    if !swapped {
+        fs::remove_file(checkpoint).map_err(|failure| failure.to_string())?;
     }
     Ok(manifest)
 }
@@ -694,6 +1132,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn download_rejects_oversized_chunked_response() {
+        use std::io::{Read, Write};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("listen");
+        let endpoint = format!("http://{}", listener.local_addr().expect("address"));
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept");
+            let mut request = [0_u8; 2048];
+            let _ = stream.read(&mut request).expect("read request");
+            stream
+                .write_all(
+                    b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n5\r\n12345\r\n0\r\n\r\n",
+                )
+                .expect("write chunked response");
+        });
+
+        let result = download(&endpoint, 4).await;
+
+        assert!(
+            result.is_err_and(|failure| failure.to_string() == "download exceeds the size limit")
+        );
+        server.join().expect("server");
+    }
+
+    #[tokio::test]
     async fn signed_update_is_fetched_and_installed_over_http() {
         use std::io::{Read, Write};
         let root = temporary_directory("http-flash");
@@ -735,6 +1198,146 @@ mod tests {
     }
 
     #[test]
+    fn cli_confirmation_keeps_or_restores_backend_and_version() {
+        let state = temporary_directory("cli-confirmation");
+        let exe = state.join("plaza");
+        fs::write(&exe, b"old").expect("old backend");
+        write_pointer(&state, "applied-version", "v1").expect("old version");
+        save_frontend_checkpoint(&state, "v2").expect("checkpoint");
+        apply_backend(&exe, b"\x7fELFnew").expect("swap");
+        write_pointer(&state, "applied-version", "v2").expect("candidate version");
+        assert!(finalize_cli_backend(&state, &exe, false).is_err());
+        assert_eq!(fs::read(&exe).expect("restored"), b"old");
+        assert_eq!(
+            read_pointer(&state, "applied-version").as_deref(),
+            Some("v1")
+        );
+        save_frontend_checkpoint(&state, "v2").expect("checkpoint again");
+        apply_backend(&exe, b"\x7fELFnew").expect("swap again");
+        finalize_cli_backend(&state, &exe, true).expect("confirm");
+        assert!(!backend_pending(&exe));
+        assert!(!exe.with_extension("old").exists());
+        assert!(!state.join(FRONTEND_CHECKPOINT).exists());
+        fs::remove_dir_all(state).expect("cleanup");
+    }
+
+    #[test]
+    fn cli_recovery_rolls_back_an_interrupted_backend_update() {
+        let state = temporary_directory("cli-recovery");
+        let exe = state.join("plaza");
+        fs::write(&exe, b"candidate").expect("write candidate");
+        fs::write(exe.with_extension("old"), b"stable").expect("write backup");
+        fs::write(exe.with_extension("pending"), b"pending").expect("pending marker");
+        write_pointer(&state, "applied-version", "candidate").expect("candidate version");
+        let checkpoint = FrontendCheckpoint {
+            current: None,
+            previous: None,
+            applied: Some("stable".to_owned()),
+            target: "candidate".to_owned(),
+        };
+        fs::write(
+            state.join(FRONTEND_CHECKPOINT),
+            serde_json::to_vec(&checkpoint).expect("serialize checkpoint"),
+        )
+        .expect("write checkpoint");
+
+        assert!(recover_pending_backend(&state, &exe).expect("recover update"));
+        assert_eq!(fs::read(&exe).expect("restored executable"), b"stable");
+        assert_eq!(
+            read_pointer(&state, "applied-version").as_deref(),
+            Some("stable")
+        );
+        assert!(!backend_pending(&exe));
+        assert!(!exe.with_extension("old").exists());
+        assert!(!state.join(FRONTEND_CHECKPOINT).exists());
+        fs::remove_dir_all(state).expect("cleanup");
+    }
+
+    #[test]
+    fn checkpoint_restores_applied_version_for_backend_only_rollback() {
+        let state = temporary_directory("version-checkpoint");
+        write_pointer(&state, "applied-version", "v1").expect("record old version");
+        save_frontend_checkpoint(&state, "v2").expect("save checkpoint");
+        write_pointer(&state, "applied-version", "v2").expect("record candidate");
+        restore_frontend_checkpoint(&state).expect("restore checkpoint");
+        assert_eq!(
+            read_pointer(&state, "applied-version").as_deref(),
+            Some("v1")
+        );
+        fs::remove_dir_all(state).expect("cleanup");
+    }
+
+    #[test]
+    fn checkpoint_restores_frontend_pointers_including_first_install() {
+        let state = temporary_directory("checkpoint");
+        save_frontend_checkpoint(&state, "v1").expect("checkpoint empty state");
+        install_frontend(&state, "v1", &[("index.html".to_owned(), b"v1".to_vec())])
+            .expect("install first");
+        restore_frontend_checkpoint(&state).expect("restore embedded frontend");
+        assert!(current_frontend(&state).is_none());
+        install_frontend(&state, "v1", &[("index.html".to_owned(), b"v1".to_vec())])
+            .expect("install v1");
+        save_frontend_checkpoint(&state, "v2").expect("checkpoint v1");
+        install_frontend(&state, "v2", &[("index.html".to_owned(), b"v2".to_vec())])
+            .expect("install v2");
+        restore_frontend_checkpoint(&state).expect("restore v1");
+        assert_eq!(current_frontend(&state).expect("active").0, "v1");
+        assert!(previous_frontend(&state).is_none());
+        fs::remove_dir_all(state).expect("cleanup");
+    }
+
+    #[test]
+    fn recovery_restores_incomplete_frontend_install_and_keeps_committed_install() {
+        let state = temporary_directory("frontend-recovery");
+        install_frontend(&state, "v1", &[("index.html".to_owned(), b"v1".to_vec())])
+            .expect("install v1");
+        write_pointer(&state, "applied-version", "v1").expect("record v1");
+        save_frontend_checkpoint(&state, "v2").expect("checkpoint v2");
+        install_frontend(&state, "v2", &[("index.html".to_owned(), b"v2".to_vec())])
+            .expect("install incomplete v2");
+
+        recover_frontend_checkpoint(&state).expect("recover incomplete update");
+        assert_eq!(current_frontend(&state).expect("current v1").0, "v1");
+        assert_eq!(
+            read_pointer(&state, "applied-version").as_deref(),
+            Some("v1")
+        );
+
+        save_frontend_checkpoint(&state, "v2").expect("checkpoint committed v2");
+        install_frontend(&state, "v2", &[("index.html".to_owned(), b"v2".to_vec())])
+            .expect("install committed v2");
+        write_pointer(&state, "applied-version", "v2").expect("record v2");
+        recover_frontend_checkpoint(&state).expect("finalize committed update");
+        assert_eq!(current_frontend(&state).expect("current v2").0, "v2");
+        assert!(!state.join(FRONTEND_CHECKPOINT).exists());
+        fs::remove_dir_all(state).expect("cleanup");
+    }
+
+    #[test]
+    fn active_and_previous_versions_are_not_overwritten() {
+        let state = temporary_directory("version-protection");
+        let files = [("index.html".to_owned(), b"original".to_vec())];
+        install_frontend(&state, "v1", &files).expect("first install");
+        assert!(
+            install_frontend(
+                &state,
+                "v1",
+                &[("index.html".to_owned(), b"replacement".to_vec())]
+            )
+            .is_err()
+        );
+        let (_, directory) = current_frontend(&state).expect("active frontend");
+        assert_eq!(
+            fs::read(directory.join("index.html")).expect("asset"),
+            b"original"
+        );
+        install_frontend(&state, "v2", &files).expect("second install");
+        assert!(install_frontend(&state, "v1", &files).is_err());
+        assert_eq!(previous_frontend(&state).as_deref(), Some("v1"));
+        fs::remove_dir_all(state).expect("cleanup");
+    }
+
+    #[test]
     fn signed_manifest_round_trip_verifies_and_detects_tampering() {
         let manifest = sample_manifest();
         let signed = sign_manifest(&manifest, TEST_KEY).expect("sign");
@@ -759,6 +1362,25 @@ mod tests {
         assert!(safe_relative_path("/absolute").is_err());
         assert!(safe_relative_path("a/../../b").is_err());
         assert!(safe_relative_path("").is_err());
+    }
+
+    #[test]
+    fn backend_manifest_requires_applied_version() {
+        let manifest = build_manifest("v1", "", None, Some(b"backend"));
+        assert!(!update_is_current(&manifest, Some("v1"), None));
+        assert!(update_is_current(&manifest, None, Some("v1")));
+        assert!(!update_is_current(&manifest, None, Some("v0")));
+    }
+
+    #[test]
+    fn existing_pending_marker_keeps_existing_backend() {
+        let directory = temporary_directory("marker-fail");
+        let exe = directory.join("app");
+        fs::write(&exe, b"original").expect("write original");
+        fs::create_dir(exe.with_extension("pending")).expect("block marker");
+        assert!(apply_backend(&exe, b"\x7fELFfixture").is_err());
+        assert_eq!(fs::read(&exe).expect("original remains"), b"original");
+        fs::remove_dir_all(directory).expect("cleanup");
     }
 
     #[test]
@@ -792,6 +1414,22 @@ mod tests {
         let (version, _) = current_frontend(&state).expect("current after rollback");
         assert_eq!(version, "0.1.0-dev.1");
         fs::remove_dir_all(state).expect("cleanup state");
+    }
+
+    #[test]
+    fn existing_frontend_version_is_not_replaced() {
+        let state = temporary_directory("same-version");
+        let old = vec![("index.html".to_owned(), b"original".to_vec())];
+        let replacement = vec![("index.html".to_owned(), b"replacement".to_vec())];
+        install_frontend(&state, "v1", &old).expect("install original");
+        assert!(install_frontend(&state, "v1", &replacement).is_err());
+        let (version, path) = current_frontend(&state).expect("current remains");
+        assert_eq!(version, "v1");
+        assert_eq!(
+            fs::read(path.join("index.html")).expect("original bytes"),
+            b"original"
+        );
+        fs::remove_dir_all(state).expect("cleanup");
     }
 
     #[test]
@@ -847,9 +1485,231 @@ mod tests {
         apply_backend(&exe, new_bytes).expect("apply again");
         confirm_backend(&exe);
         assert!(!backend_pending(&exe));
-        assert!(!exe.with_extension("old").exists());
+        assert!(exe.with_extension("old").exists());
         assert!(apply_backend(&exe, b"not-an-executable").is_err());
         fs::remove_dir_all(directory).expect("cleanup backend");
+    }
+
+    #[test]
+    fn backend_lock_serializes_updates_from_different_state_directories() {
+        let directory = temporary_directory("backend-lock");
+        let exe = directory.join("plaza");
+        fs::write(&exe, b"\x7fELForiginal").expect("write original backend");
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(3));
+        let mut workers = Vec::new();
+        for bytes in [b"\x7fELFfirst".as_slice(), b"\x7fELFsecond".as_slice()] {
+            let barrier = barrier.clone();
+            let exe = exe.clone();
+            let bytes = bytes.to_vec();
+            workers.push(std::thread::spawn(move || {
+                barrier.wait();
+                apply_backend(&exe, &bytes).is_ok()
+            }));
+        }
+        barrier.wait();
+        let results = workers
+            .into_iter()
+            .map(|worker| worker.join().expect("join backend update"))
+            .collect::<Vec<_>>();
+        let successes = results.into_iter().filter(|success| *success).count();
+        assert_eq!(successes, 1);
+        assert!(backend_pending(&exe));
+        assert!(exe.with_extension("old").exists());
+        rollback_backend(&exe).expect("restore original");
+        fs::remove_dir_all(directory).expect("cleanup backend lock");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn supervisor_process_restores_backend_and_version_after_failed_start() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let directory = temporary_directory("supervisor-rollback");
+        let state = directory.join("state");
+        fs::create_dir_all(&state).expect("create state");
+        let exe = directory.join("plaza");
+        let backup = exe.with_extension("old");
+        fs::write(&exe, b"#!/bin/sh\nexit 1\n").expect("write candidate");
+        fs::write(&backup, b"#!/bin/sh\nexit 0\n").expect("write backup");
+        for path in [&exe, &backup] {
+            let mut permissions = fs::metadata(path).expect("metadata").permissions();
+            permissions.set_mode(0o755);
+            fs::set_permissions(path, permissions).expect("make executable");
+        }
+        fs::write(exe.with_extension("pending"), b"pending").expect("pending marker");
+        write_pointer(&state, "applied-version", "candidate").expect("candidate version");
+        let checkpoint = FrontendCheckpoint {
+            current: None,
+            previous: None,
+            applied: Some("stable".to_owned()),
+            target: "candidate".to_owned(),
+        };
+        fs::write(
+            state.join(FRONTEND_CHECKPOINT),
+            serde_json::to_vec(&checkpoint).expect("serialize checkpoint"),
+        )
+        .expect("write checkpoint");
+
+        let (mut child, healthy) =
+            supervise_backend(&exe, &state, std::time::Duration::from_millis(300))
+                .expect("supervise failed candidate");
+        let status = child.wait().expect("wait for restored backend");
+
+        assert!(!healthy);
+        assert!(status.success());
+        assert_eq!(
+            fs::read(&exe).expect("restored backend"),
+            b"#!/bin/sh\nexit 0\n"
+        );
+        assert_eq!(
+            read_pointer(&state, "applied-version").as_deref(),
+            Some("stable")
+        );
+        assert!(!backend_pending(&exe));
+        assert!(!backup.exists());
+        fs::remove_dir_all(directory).expect("cleanup supervisor");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn supervisor_rolls_back_when_candidate_confirms_before_transaction_commits() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let directory = temporary_directory("supervisor-uncommitted");
+        let state = directory.join("state");
+        fs::create_dir_all(&state).expect("create state");
+        write_pointer(&state, "applied-version", "stable").expect("record stable version");
+        let exe = directory.join("plaza");
+        let backup = exe.with_extension("old");
+        fs::write(&exe, b"#!/bin/sh\nrm -f \"$0.pending\"\nsleep 1\n").expect("write candidate");
+        fs::write(&backup, b"#!/bin/sh\nexit 0\n").expect("write backup");
+        for path in [&exe, &backup] {
+            let mut permissions = fs::metadata(path).expect("metadata").permissions();
+            permissions.set_mode(0o755);
+            fs::set_permissions(path, permissions).expect("make executable");
+        }
+        fs::write(exe.with_extension("pending"), b"pending").expect("pending marker");
+        let checkpoint = FrontendCheckpoint {
+            current: None,
+            previous: None,
+            applied: Some("stable".to_owned()),
+            target: "candidate".to_owned(),
+        };
+        fs::write(
+            state.join(FRONTEND_CHECKPOINT),
+            serde_json::to_vec(&checkpoint).expect("serialize checkpoint"),
+        )
+        .expect("write checkpoint");
+
+        let (mut child, healthy) =
+            supervise_backend(&exe, &state, std::time::Duration::from_millis(100))
+                .expect("supervise candidate");
+        let status = child.wait().expect("wait for restored backend");
+
+        assert!(!healthy);
+        assert!(status.success());
+        assert_eq!(
+            fs::read(&exe).expect("restored executable"),
+            b"#!/bin/sh\nexit 0\n"
+        );
+        assert_eq!(
+            read_pointer(&state, "applied-version").as_deref(),
+            Some("stable")
+        );
+        assert!(!backup.exists());
+        fs::remove_dir_all(directory).expect("cleanup uncommitted backend");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn supervisor_recovers_crash_before_backend_swap_begins() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let directory = temporary_directory("supervisor-prepared");
+        let state = directory.join("state");
+        fs::create_dir_all(&state).expect("create state");
+        let exe = directory.join("plaza");
+        let original = b"#!/bin/sh\nsleep 1\n";
+        fs::write(&exe, original).expect("write original");
+        let mut permissions = fs::metadata(&exe).expect("metadata").permissions();
+        permissions.set_mode(0o755);
+        fs::set_permissions(&exe, permissions).expect("make executable");
+        fs::write(exe.with_extension("pending"), b"pending").expect("pending marker");
+        fs::write(exe.with_extension("new"), b"staged candidate").expect("staged backend");
+
+        let (mut child, healthy) =
+            supervise_backend(&exe, &state, std::time::Duration::from_millis(10))
+                .expect("recover prepared update");
+        let status = child.wait().expect("wait for original backend");
+
+        assert!(!healthy);
+        assert!(status.success());
+        assert_eq!(fs::read(&exe).expect("original remains"), original);
+        assert!(!backend_pending(&exe));
+        assert!(!exe.with_extension("new").exists());
+        fs::remove_dir_all(directory).expect("cleanup prepared update");
+    }
+
+    #[test]
+    fn recovery_cleans_backup_after_supervisor_committed_update() {
+        let directory = temporary_directory("committed-backup-recovery");
+        let state = directory.join("state");
+        fs::create_dir_all(&state).expect("create state");
+        let exe = directory.join("plaza");
+        fs::write(&exe, b"candidate").expect("candidate");
+        fs::write(exe.with_extension("old"), b"previous").expect("backup");
+        install_frontend(&state, "v2", &[("index.html".to_owned(), b"v2".to_vec())])
+            .expect("install committed frontend");
+        write_pointer(&state, "applied-version", "v2").expect("mark committed version");
+        save_frontend_checkpoint(&state, "v2").expect("checkpoint");
+
+        recover_pending_backend(&state, &exe).expect("recover committed update");
+
+        assert_eq!(fs::read(&exe).expect("candidate retained"), b"candidate");
+        assert!(!exe.with_extension("old").exists());
+        assert!(!state.join(FRONTEND_CHECKPOINT).exists());
+        fs::remove_dir_all(directory).expect("cleanup");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn supervisor_restores_backup_when_crash_left_backend_path_missing() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let directory = temporary_directory("supervisor-missing-current");
+        let state = directory.join("state");
+        fs::create_dir_all(&state).expect("create state");
+        let exe = directory.join("plaza");
+        let backup = exe.with_extension("old");
+        let original = b"#!/bin/sh\nexit 0\n";
+        fs::write(&backup, original).expect("write backup");
+        let mut permissions = fs::metadata(&backup).expect("metadata").permissions();
+        permissions.set_mode(0o755);
+        fs::set_permissions(&backup, permissions).expect("make executable");
+        fs::write(exe.with_extension("pending"), b"pending").expect("pending marker");
+
+        let (mut child, healthy) =
+            supervise_backend(&exe, &state, std::time::Duration::from_millis(50))
+                .expect("restore missing backend");
+        let status = child.wait().expect("wait for restored backend");
+
+        assert!(!healthy);
+        assert!(status.success());
+        assert_eq!(fs::read(&exe).expect("restored executable"), original);
+        assert!(!backend_pending(&exe));
+        assert!(!backup.exists());
+        fs::remove_dir_all(directory).expect("cleanup missing backend");
+    }
+
+    #[test]
+    fn update_lock_rejects_a_competing_transaction() {
+        let state = temporary_directory("update-lock");
+        let first = try_lock_updates(&state).expect("first lock");
+        assert!(try_lock_updates(&state).is_err());
+        drop(first);
+        let second = try_lock_updates(&state).expect("lock after release");
+        drop(second);
+        fs::remove_dir_all(state).expect("cleanup update lock");
     }
 
     #[test]

@@ -125,6 +125,7 @@ impl IrohTransport {
         address: EndpointAddr,
         payload: Vec<u8>,
     ) -> Result<Vec<u8>, TransportError> {
+        let _request_payload_bytes = payload.len();
         let span = tracing::info_span!(
             "plaza.transport.request",
             payload_bytes = payload.len(),
@@ -206,6 +207,19 @@ impl IrohTransport {
         .instrument(span.clone())
         .await;
         span.record("outcome", if result.is_ok() { "ok" } else { "error" });
+        #[cfg(feature = "otel-export")]
+        if let Ok(response_payload) = &result {
+            use crate::telemetry_metrics::metrics;
+            use opentelemetry::KeyValue;
+            metrics().bytes_transferred_total.record(
+                u64::try_from(_request_payload_bytes).unwrap_or(u64::MAX),
+                &[KeyValue::new("direction", "sent")],
+            );
+            metrics().bytes_transferred_total.record(
+                u64::try_from(response_payload.len()).unwrap_or(u64::MAX),
+                &[KeyValue::new("direction", "received")],
+            );
+        }
         result
     }
 
@@ -230,10 +244,17 @@ impl IrohTransport {
             .read_to_end(MAX_FRAME_BYTES)
             .await
             .map_err(|error| TransportError::Iroh(error.to_string()))?;
-        let response = match decode::<RequestFrame>(&bytes) {
-            Ok(frame) => self.handle_request(frame, remote_id, handler),
-            Err(error) => Err(error),
+        let (response, _received_payload_bytes) = match decode::<RequestFrame>(&bytes) {
+            Ok(frame) => {
+                let payload_bytes = frame.payload.len();
+                (
+                    self.handle_request(frame, remote_id, handler),
+                    payload_bytes,
+                )
+            }
+            Err(error) => (Err(error), 0),
         };
+        let _sent_payload_bytes = response.as_ref().map(|payload| payload.len()).unwrap_or(0);
         let encoded = match response {
             Ok(payload) => encode(&ResponseFrame {
                 accepted: true,
@@ -249,6 +270,19 @@ impl IrohTransport {
         send.write_all(&encoded)
             .await
             .map_err(|error| TransportError::Iroh(error.to_string()))?;
+        #[cfg(feature = "otel-export")]
+        {
+            use crate::telemetry_metrics::metrics;
+            use opentelemetry::KeyValue;
+            metrics().bytes_transferred_total.record(
+                u64::try_from(_received_payload_bytes).unwrap_or(u64::MAX),
+                &[KeyValue::new("direction", "received")],
+            );
+            metrics().bytes_transferred_total.record(
+                u64::try_from(_sent_payload_bytes).unwrap_or(u64::MAX),
+                &[KeyValue::new("direction", "sent")],
+            );
+        }
         send.finish()
             .map_err(|error| TransportError::Iroh(error.to_string()))?;
         let _ = connection.closed().await;

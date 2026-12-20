@@ -99,17 +99,6 @@ fn encode_request(root: &Path) -> Result<Vec<u8>, String> {
         files: wire_files(root, &snapshot)?,
         snapshot,
     };
-    #[cfg(feature = "otel-export")]
-    plaza_fs::telemetry_metrics::metrics()
-        .bytes_transferred_total
-        .record(
-            request
-                .files
-                .iter()
-                .map(|file| u64::try_from(file.bytes.len()).unwrap_or(u64::MAX))
-                .fold(0, u64::saturating_add),
-            &[],
-        );
     let bytes = serde_json::to_vec(&request).map_err(|error| error.to_string())?;
     if bytes.len() > MAX_FRAME_BYTES {
         return Err("MVP sync request exceeds the 1 MiB frame limit".to_owned());
@@ -213,16 +202,6 @@ fn handle_sync(root: &Path, request: TransportRequest) -> Result<Vec<u8>, Transp
     #[cfg(feature = "otel-export")]
     {
         plaza_fs::telemetry_metrics::metrics()
-            .bytes_transferred_total
-            .record(
-                response
-                    .files
-                    .iter()
-                    .map(|file| u64::try_from(file.bytes.len()).unwrap_or(u64::MAX))
-                    .fold(0, u64::saturating_add),
-                &[],
-            );
-        plaza_fs::telemetry_metrics::metrics()
             .files_synced_total
             .record(u64::try_from(response.files.len()).unwrap_or(u64::MAX), &[]);
     }
@@ -269,7 +248,7 @@ async fn synchronize(state_dir: PathBuf, address: String) -> Result<String, Stri
     span.record("outcome", if result.is_ok() { "ok" } else { "error" });
     #[cfg(feature = "otel-export")]
     {
-        plaza_fs::telemetry::record_sync_result(result.is_ok());
+        span.in_scope(|| plaza_fs::telemetry::record_sync_result(result.is_ok()));
         plaza_fs::telemetry_metrics::metrics().sync_duration.record(
             started.elapsed().as_secs_f64(),
             &[plaza_fs::telemetry_metrics::outcome_attribute(
@@ -386,6 +365,11 @@ async fn run(mut arguments: impl Iterator<Item = String>) -> Result<String, Stri
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
+    #[cfg(all(feature = "dev-channel", debug_assertions))]
+    if std::env::args().nth(1).as_deref() == Some("--dev-health-check") {
+        println!("plaza-dev-health-v1");
+        return Ok(());
+    }
     #[cfg(all(feature = "otel-export", debug_assertions))]
     let telemetry = plaza_fs::telemetry::init_from_env();
     let result = match run(std::env::args().skip(1)).await {

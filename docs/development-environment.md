@@ -79,6 +79,12 @@ telemetry move onto Plaza's own architecture; release builds compile without any
 
 * `scripts/install-dev.sh <prefix>` builds and installs the development CLI tools into
   `<prefix>/bin` and creates `<prefix>/state` without requiring a desktop shell.
+* `scripts/test-dev-channel.sh` installs into a temporary prefix, serves a signed update from
+  a separate Docker network namespace, checks the replacement CLI backend and frontend, and
+  confirms that a corrupt artifact is rejected without changing the installed files. It needs
+  Cargo dependencies (downloaded by Cargo when missing), Docker access, curl, and the pinned
+  Linux AMD64 Hermes sandbox image. Set `PLAZA_DEV_CHANNEL_TEST_IMAGE` to use another local or
+  pullable image that includes Python 3.
 * `plaza-dev` builds the UI and the `plaza-dev` publishing tool with the `dev-channel` cargo
   feature.
 * `plaza-dev-build` builds a development application bundle on macOS or Debian and RPM packages
@@ -91,11 +97,16 @@ telemetry move onto Plaza's own architecture; release builds compile without any
   writes `dist/dev-channel/` (`manifest.json`, `bundle.json`, optional `backend.bin`). Serve that
   directory over HTTP and point a dev install at it.
 
-The feature-enabled `plaza-dev` binary also accepts `configure <state-dir> <endpoint> <public-key>`,
-`check <state-dir>`, `apply <state-dir> [backend-executable]`, `update <state-dir> [backend-executable]`,
-`status <state-dir>`, `rollback <state-dir>`, `reload <state-dir>`, and `restart <state-dir>`. The state directory is the desktop application's
+The feature-enabled `plaza-dev` binary also accepts `configure <state-dir> <endpoint> <public-key> [--auto]`,
+`check <state-dir>`, `apply <state-dir> [backend-executable [--cli-backend]]`, `update <state-dir> [backend-executable [--cli-backend]]`,
+`status <state-dir>`, `rollback <state-dir>`, `reload <state-dir>`, and `restart <state-dir>`. Use `--auto` to enable periodic update checks. Active and rollback frontend versions are not overwritten.
+Use `--cli-backend` for a Plaza CLI executable: the tool probes the candidate and rolls back if
+the development health check fails. Desktop backends use the supervisor on restart.
+The state directory is the desktop application's
 `dev-channel` data directory. Applying a backend requires the explicit path to the executable.
 The reload and restart commands wait for the running development desktop to acknowledge the request.
+To enable supervised desktop restarts, run `scripts/install-dev.sh <prefix> <desktop-bin-directory>`
+to install `plaza-dev` beside the desktop executable.
 
 A dev install exposes a **Development channel (temporary)** panel: pinned endpoint, pinned
 public key, auto-flash toggle, Check for update, Flash update, Reload frontend, and Roll back.
@@ -165,9 +176,10 @@ PLAZA_OTEL_ENDPOINT=http://127.0.0.1:4317 cargo run --features otel-export --bin
 For a remote collector, run the same collector command on the remote host, then establish an SSH
 forward from the client with `ssh -N -L 4317:127.0.0.1:4317 user@collector-host` and use the
 same endpoint on the client. SSH access controls and the collector host's logs govern access and
-retention. The exporter sends bounded operation data and excludes paths, names, file contents,
-peer identifiers, addresses, and free-form errors. When telemetry is enabled, a random trace
-identifier is also sent to the authorized sync peer to link the two sides of the operation.
+retention. The exporter sends bounded operation data and successfully transferred payload byte
+counts tagged by direction. It excludes file paths and names, file contents, peer identifiers,
+addresses, and free-form errors. When telemetry is enabled, a random trace identifier is also
+sent to the authorized sync peer to link the two sides of the operation.
 Release builds use local diagnostics. See
 [ADR-0008](decisions/adr-0008-opt-in-telemetry.md).
 

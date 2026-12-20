@@ -38,3 +38,7 @@ better for automated reasoning, justified in the decision record.
 **2026-12-18T07:29:58Z**
 
 Exporter implementation remains incomplete: connect application startup, enforce release behavior, implement privacy-safe log export and coherent async tracing, validate metrics and collector delivery, update docs and rebase onto main. Feature tests exposed an environment-variable race; exporter filtering now excludes arbitrary tracing events.
+
+**2026-12-20T09:55:00Z**
+
+2026-12-20 final verification: default and release-feature builds compile; opt-in two-peer sync exported plaza.sync/plaza.receive traces, bounded metrics, and safe logs to a live local OTLP collector. Synthetic file path/content, repository name, and local address were absent from collector output. SSH forwarding instructions document remote collector access. OTLP log records currently have empty native trace/span IDs; the coherent sync trace itself is verified across sender and receiver spans.

@@ -7,8 +7,8 @@
 
 use plaza_fs::dev_channel::{
     self, DevConfig, Manifest, backend_pending, confirm_backend, current_frontend, fetch_manifest,
-    load_config, previous_frontend, rollback_backend, rollback_frontend, safe_relative_path,
-    save_config, verify_signed_manifest,
+    load_config, previous_frontend, rollback_frontend, safe_relative_path, save_config,
+    verify_signed_manifest,
 };
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -27,6 +27,7 @@ pub struct DevState {
 #[derive(Default)]
 struct DevStateInner {
     busy: AtomicBool,
+    restarting: AtomicBool,
     last_check: Mutex<Option<String>>,
     available: Mutex<Option<Manifest>>,
     applied_version: Mutex<Option<String>>,
@@ -166,8 +167,8 @@ pub async fn check(app: &AppHandle, state: &DevState) -> Result<CheckResult, Str
         verify_signed_manifest(&bytes, &public_key).map_err(|error| error.to_string())?;
     let current = current_frontend(&root).map(|(version, _)| version);
     let last_applied = std::fs::read_to_string(root.join("applied-version")).ok();
-    let up_to_date = current.as_deref() == Some(manifest.version.as_str())
-        || last_applied.as_deref() == Some(manifest.version.as_str());
+    let up_to_date =
+        dev_channel::update_is_current(&manifest, current.as_deref(), last_applied.as_deref());
     let result = CheckResult {
         version: manifest.version.clone(),
         notes: manifest.notes.clone(),
@@ -217,7 +218,6 @@ async fn apply_inner(app: &AppHandle, state: &DevState) -> Result<String, String
     let manifest = dev_channel::flash_update(&root, &endpoint, &public_key, Some(&exe))
         .await
         .map_err(|error| error.to_string())?;
-    let _ = std::fs::write(root.join("applied-version"), &manifest.version);
     if let Ok(mut applied) = state.inner.applied_version.lock() {
         *applied = Some(manifest.version.clone());
     }
@@ -272,6 +272,70 @@ pub fn serve(root: &Path, path: &str) -> Option<Vec<u8>> {
     }
 }
 
+/// Restarts through the separately installed supervisor, which can restore a failed update.
+fn supervised_restart(app: &AppHandle) -> Result<(), String> {
+    let state = app.state::<DevState>().inner().clone();
+    if state
+        .inner
+        .restarting
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return Ok(());
+    }
+    let result = (|| {
+    let exe = current_exe()?;
+    let launcher = exe
+        .parent()
+        .ok_or("backend has no parent directory")?
+        .join("plaza-dev");
+    if !launcher.is_file() && !backend_pending(&exe) {
+        app.restart();
+    }
+    let probe = std::process::Command::new(&launcher)
+        .arg("supervisor-check")
+        .output()
+        .map_err(|error| format!("could not run development-channel supervisor check: {error}"))?;
+    if !probe.status.success() || probe.stdout != b"plaza-supervisor-v1\n" {
+        return Err("development-channel supervisor check failed".to_owned());
+    }
+    let root = dev_root(app)?;
+    let timestamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|error| error.to_string())?;
+    let token = format!("{}-{}", std::process::id(), timestamp.as_nanos());
+    std::fs::write(root.join("supervisor.pending"), format!("{token}\n"))
+        .map_err(|error| error.to_string())?;
+    if let Err(error) = std::process::Command::new(launcher)
+        .arg("supervise")
+        .arg(&exe)
+        .arg(&root)
+        .spawn()
+    {
+        let _ = std::fs::remove_file(root.join("supervisor.pending"));
+        return Err(error.to_string());
+    }
+    app.exit(0);
+    Ok(())
+    })();
+    if result.is_err() {
+        state.inner.restarting.store(false, Ordering::SeqCst);
+    }
+    result
+}
+
+fn report_restart_failure(app: &AppHandle, message: &str) {
+    if let Ok(root) = dev_root(app) {
+        for name in ["supervisor.pending", "restart.pending"] {
+            let _ = std::fs::remove_file(root.join(name));
+        }
+        let _ = std::fs::write(root.join("reload.ack"), b"restart-failed\n");
+    }
+    let state = app.state::<DevState>().inner().clone();
+    let _ = handle_error(&state, message.to_owned());
+    tracing::error!(error = %message, "development-channel restart failed");
+}
+
 /// Watches the private development state directory for local CLI requests.
 pub fn spawn_control(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
@@ -298,8 +362,13 @@ pub fn spawn_control(app: AppHandle) {
                     }
                 }
                 b"restart\n" => {
-                    if std::fs::write(root.join("restart.pending"), b"pending\n").is_ok() {
-                        app.restart();
+                    match std::fs::write(root.join("restart.pending"), b"pending\n") {
+                        Ok(()) => {
+                            if let Err(error) = supervised_restart(&app) {
+                                report_restart_failure(&app, &error);
+                            }
+                        }
+                        Err(error) => report_restart_failure(&app, &error.to_string()),
                     }
                 }
                 _ => {}
@@ -335,9 +404,12 @@ pub fn spawn_auto(app: AppHandle) {
                         .map(|exe| backend_pending(&exe))
                         .unwrap_or(false)
                     {
-                        app.restart();
+                        if let Err(error) = supervised_restart(&app) {
+                            report_restart_failure(&app, &error);
+                        }
+                    } else if let Err(error) = reload(&app) {
+                        let _ = handle_error(&state, error);
                     }
-                    let _ = reload(&app);
                 }
             }
         }
@@ -353,13 +425,8 @@ async fn tokio_sleep(duration: Duration) {
 /// Called once at startup: confirm a healthy backend swap, or roll back a
 /// pending one that did not start.
 pub fn startup_check(app: &AppHandle) {
-    if let Ok(exe) = current_exe() {
-        if backend_pending(&exe) {
-            confirm_backend(&exe);
-        } else if exe.with_extension("old").exists() {
-            let _ = rollback_backend(&exe);
-        }
-    }
+    let executable = current_exe().ok();
+    let was_pending = executable.as_deref().is_some_and(backend_pending);
     if let Ok(root) = dev_root(app) {
         let _ = std::fs::create_dir_all(&root);
         #[cfg(unix)]
@@ -367,10 +434,35 @@ pub fn startup_check(app: &AppHandle) {
             use std::os::unix::fs::PermissionsExt;
             let _ = std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700));
         }
+        let supervised = std::fs::read_to_string(root.join("supervisor.pending"))
+            .ok()
+            .map(|token| token.trim().to_owned())
+            .zip(std::env::var("PLAZA_DEV_SUPERVISOR_TOKEN").ok())
+            .is_some_and(|(expected, provided)| !expected.is_empty() && expected == provided);
+        if supervised {
+            if was_pending && let Some(executable) = executable.as_deref() {
+                confirm_backend(executable);
+            }
+        } else {
+            if let Some(executable) = executable.as_deref() {
+                match dev_channel::recover_pending_backend(&root, executable) {
+                    Ok(true) => {
+                        app.restart();
+                    }
+                    Ok(false) => {}
+                    Err(error) => {
+                        tracing::error!(%error, "could not recover unsupervised backend update")
+                    }
+                }
+            }
+        }
         if current_frontend(&root).is_some() {
             let _ = reload(app);
         }
-        if root.join("restart.pending").is_file() {
+        if !was_pending
+            && !root.join("supervisor.pending").exists()
+            && root.join("restart.pending").is_file()
+        {
             let _ = std::fs::remove_file(root.join("restart.pending"));
             let _ = std::fs::write(root.join("reload.ack"), b"restarted\n");
         }

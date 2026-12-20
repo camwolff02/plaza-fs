@@ -216,7 +216,7 @@ pub async fn synchronize(state_dir: PathBuf, address: &str) -> Result<(), MvpErr
     .await;
     span.record("outcome", if result.is_ok() { "ok" } else { "error" });
     #[cfg(feature = "otel-export")]
-    crate::telemetry::record_sync_result(result.is_ok());
+    span.in_scope(|| crate::telemetry::record_sync_result(result.is_ok()));
     #[cfg(feature = "otel-export")]
     {
         use crate::telemetry_metrics::{OUTCOME_OK, metrics, outcome_attribute};
@@ -290,18 +290,6 @@ fn encode_request(root: &Path) -> Result<Vec<u8>, MvpError> {
         files: wire_files(root, &snapshot)?,
         snapshot,
     };
-    #[cfg(feature = "otel-export")]
-    {
-        use crate::telemetry_metrics::metrics;
-        metrics().bytes_transferred_total.record(
-            request
-                .files
-                .iter()
-                .map(|file| u64::try_from(file.bytes.len()).unwrap_or(u64::MAX))
-                .fold(0_u64, u64::saturating_add),
-            &[],
-        );
-    }
     encode(&request)
 }
 
@@ -409,20 +397,6 @@ fn handle_sync(root: &Path, request: TransportRequest) -> Result<Vec<u8>, Transp
         .map_err(|error| TransportError::Json(error.to_string()))?;
     let response_files =
         wire_files(root, &local_before).map_err(|error| TransportError::Json(error.to_string()))?;
-    #[cfg(feature = "otel-export")]
-    {
-        use crate::telemetry_metrics::metrics;
-        metrics().bytes_transferred_total.record(
-            response_files
-                .iter()
-                .map(|file| u64::try_from(file.bytes.len()).unwrap_or(u64::MAX))
-                .fold(0_u64, u64::saturating_add),
-            &[],
-        );
-        metrics()
-            .files_synced_total
-            .record(u64::try_from(response_files.len()).unwrap_or(u64::MAX), &[]);
-    }
     let response = SyncResponse {
         base,
         files: response_files,
