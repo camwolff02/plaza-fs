@@ -47,6 +47,7 @@ impl OtelGuards {
 }
 
 /// Emit a bounded diagnostic without accepting user-derived fields.
+// TODO(po-lk8k): Preserve active span context in the exported OTLP log record.
 pub fn record_sync_result(success: bool) {
     if success {
         tracing::info!(target: "plaza_telemetry_safe", operation = "sync", outcome = "ok", "sync completed");
