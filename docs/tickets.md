@@ -4,7 +4,7 @@ title: "Ticket conventions"
 description: "How work is tracked in .tickets/: ids, statuses, priorities, one ticket per change, and the scripts/tk command surface."
 tags: [tickets, process]
 status: stable
-generated: { by: opencode/qwen3.8-27b, at: "2026-12-14T21:30:00Z" }
+generated: { by: codex/gpt-6, at: "2026-12-22T02:00:00Z" }
 ---
 
 # Rule
@@ -54,12 +54,14 @@ change; never do untracked work. Run everything from the repo root with `scripts
 4. `scripts/tk add-note <id> "what landed"` (or pipe a note on stdin).
 5. `scripts/tk close <id>`; the close commit is the commit that finishes the work.
 
-# Parallel implementation
+# Branch and review workflow
 
-Concurrent feature work uses one focused branch and isolated Git worktree per ticket or tightly
-coupled ticket pair. Each worktree runs its own gate, commits and pushes its topic branch, and
-is integrated into `main` only after verification. The main worktree is not used for concurrent
-feature edits.
+Every change uses a focused branch and separate Git worktree, including ticket edits. Run the
+repository gate in that worktree, close the ticket in the finishing commit, and push the topic
+branch. Open a pull request against `main`, have another agent review it, and address findings
+with an agent. After relevant checks pass, merge the reviewed pull request and verify it landed
+on `origin/main`. Do not push directly to `main`. The owner authorizes non-main pushes, pull
+requests, reviews, and merges; external permissions and branch protection still apply.
 
 # Board and queries
 

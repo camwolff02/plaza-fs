@@ -47,4 +47,4 @@ everything.
 ## Syncing
 
 Tickets sync through git. After changing tickets, tell the user which `.tickets/` files
-changed. Commit only when the work they track is done; push only if a remote is configured.
+changed. Use the isolated worktree and reviewed PR workflow in `AGENTS.md`.
