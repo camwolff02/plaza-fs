@@ -17,3 +17,5 @@ Design and process decisions that still constrain the work, one concept each.
 * [ADR-0007](adr-0007-two-peer-folder-sync-mvp.md) - two-peer folder-sync MVP with explicit
   security and filesystem exclusions
 * [ADR-0008](adr-0008-opt-in-telemetry.md) - opt-in debug telemetry and its privacy boundary
+* [ADR-0009](adr-0009-zero-admin-onboarding-and-pairing.md) - Onboarding:
+  account-free device pairing through signed invitations, with an explicit operator boundary

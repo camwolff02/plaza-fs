@@ -179,7 +179,19 @@ implementation constraints inferred from research and remain reviewable.
 | PF-NR-004 | The implementation shall report relay use and reconnect after an address or network-path change. | Should | simulated path-change test |
 | PF-NR-005 | The transport adapter shall expose peer identity binding, streams, relay or direct path state, and infrastructure configuration without leaking transport-specific identifiers into grants. | Must | adapter contract test |
 
-## 3.7 Platform requirements
+## 3.7 Onboarding and pairing requirements
+
+| ID | Requirement | Priority | Verification |
+|---|---|---|---|
+| PF-OB-001 | The system shall onboard a new device by importing a signed invitation artifact with no account registration, domain, reverse proxy, container, or mesh VPN. | Must | two-device onboarding test |
+| PF-OB-002 | The application shall render an invitation as a QR code and as a copyable text token, both encodings of the same opaque invitation object. | Must | invitation round-trip test |
+| PF-OB-003 | Before accepting an invitation, the application shall display the sender identity fingerprint and the requested grant scope and require explicit user consent. | Must | UI interaction test |
+| PF-OB-004 | The system shall bind an imported grant to the cryptographic peer identity presented during the authenticated handshake, not to possession of the invitation token. | Must | forwarded-token rejection test |
+| PF-OB-005 | The application shall show paired devices persistently with an explicit removal action that revokes future authority. | Must | UI interaction test |
+| PF-OB-006 | The system shall support replacement of a lost device by issuing a fresh invitation from a surviving member and revoking the lost device's authority. | Must | device-loss scenario test |
+| PF-OB-007 | The onboarding flow shall function without operator-hosted relay or discovery infrastructure, using transport-provided defaults. | Must | clean-environment test |
+
+## 3.8 Platform requirements
 
 | ID | Requirement | Priority | Verification |
 |---|---|---|---|
