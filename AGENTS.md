@@ -61,6 +61,7 @@ facts** (what is known, what is decided, and why). Neither repeats the other.
   through the merge workflow; ticket closure reaches `main` with that merge. Do not claim
   completion if review, checks,
   push or merge is blocked; report the blocker and leave the work ready to resume.
+- Use the `gh` CLI for GitHub issues, pull requests, reviews, workflow runs, and merges. Do not use the ChatGPT GitHub connector.
 - The repository owner authorizes agents to push non-main branches, create and review PRs,
   and merge reviewed PRs into `main` without asking again. Respect harness permissions and
   branch protection; repository instructions cannot override external access controls.
