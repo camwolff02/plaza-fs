@@ -5,7 +5,7 @@
 
 use crate::folder_sync::{
     FolderError, FolderSnapshot, FolderSyncState, ReconcileAction, SnapshotEntry, install_received,
-    load_state, reconcile, save_state, snapshot,
+    is_storage_full, load_state, reconcile, save_state, snapshot,
 };
 use crate::transport::{
     IrohTransport, MAX_FRAME_BYTES, TransportConfig, TransportError, TransportRequest,
@@ -70,7 +70,7 @@ impl From<String> for MvpError {
 
 impl From<std::io::Error> for MvpError {
     fn from(error: std::io::Error) -> Self {
-        if error.kind() == std::io::ErrorKind::StorageFull {
+        if is_storage_full(&error) {
             Self(format!(
                 "disk is full. Free space on this device and try again. Details: {error}"
             ))
