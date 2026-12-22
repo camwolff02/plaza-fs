@@ -9,5 +9,5 @@ description: Close out a ticket after the work is done. Use when the user says a
 3. Run the `update-docs` skill if the change touched commands, prerequisites, architecture,
    or behaviour.
 4. `scripts/tk close <id>`. Follow-ups you did not do get their own ticket and a `TODO(pf-xxxx)` comment.
-5. Tell the user which `.tickets/` and doc files changed. Commit when the work is done; push
-   only if a remote is configured and verify the push landed.
+5. Tell the user which `.tickets/` and doc files changed. Commit on the topic branch, push it, and open a PR. Have another agent review it, resolve
+   findings, merge after checks pass, and verify the merge landed on `origin/main`.

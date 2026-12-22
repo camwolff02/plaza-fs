@@ -46,12 +46,19 @@ facts** (what is known, what is decided, and why). Neither repeats the other.
 - Privacy hard rule: the `codex` CLI routes prompts and files to OpenAI models. Never send
   personal data, credentials, or sensitive project context through it. Do sensitive research
   in-session with local tools; use codex only for public, non-sensitive work.
-- After your work is done, commit it. Push only if a remote is configured; verify the push
-  landed (local HEAD = `origin/main`). Never leave work uncommitted.
-- For concurrent implementation work, create one focused branch and isolated Git worktree per
-  ticket or tightly coupled ticket pair. Run the gate in that worktree, commit there, push the
-  topic branch, then integrate into `main` only after verification. Do not make concurrent
-  feature edits in the main worktree.
+- For every change, create a focused branch and separate Git worktree before creating or
+  editing its ticket or implementation. Base it on the intended target and preserve any
+  existing unmerged work. Never develop on or push directly to `main`.
+- Run the gate in the worktree, close the ticket in the finishing commit, and push the
+  topic branch. Open a pull request targeting `main`. Have an agent other than the author
+  review the PR and have an agent resolve review findings. Re-run relevant checks after
+  changes, then merge the reviewed PR and verify it landed on `origin/main`. Close the PR
+  through the merge workflow; ticket closure reaches `main` with that merge. Do not claim
+  completion if review, checks,
+  push or merge is blocked; report the blocker and leave the work ready to resume.
+- The repository owner authorizes agents to push non-main branches, create and review PRs,
+  and merge reviewed PRs into `main` without asking again. Respect harness permissions and
+  branch protection; repository instructions cannot override external access controls.
 
 ## What is next
 
