@@ -2,6 +2,9 @@
 
 ## 2026-12-22
 
+- **Creation**: Added ADR-0009 and SRS section 3.7 specifying account-free invitation
+  pairing, consent, identity binding, and device-loss recovery for ticket `pf-0633`.
+
 - **Regeneration**: Updated the documented macOS CI runner for ticket `mus-y1zt`.
 
 - **Regeneration**: Added ticket dependency-cycle detection to `scripts/check` and documented
