@@ -99,6 +99,9 @@ After installing on the Linux PC and M2 MacBook, use the Plaza app only:
    Refreshing the app shows the resulting file count. Concurrent edits are retained as
    `.plaza-conflict-...` copies instead of being overwritten.
 
+While a sync is running, the app shows an activity indicator. If the connection times out,
+check that both devices are online and ready to receive, then try again. The pairing stays saved.
+
 The app has no system service, proxy, domain, Docker, Tailscale, or mesh-VPN prerequisite.
 It uses Iroh connectivity while both apps are open. Local diagnostics, with no default remote
 export, are shown in the app.
