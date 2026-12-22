@@ -33,8 +33,8 @@ change; never do untracked work. Run everything from the repo root with `scripts
   until the dependency closes.
 * Epics depend on their topics, so `tk dep tree <epic>` shows the whole phase and the
   epic sits in the board's blocked column until the topics close.
-* `tk dep cycle` must report no cycles; `scripts/check` does not run it, so check it when
-  you add edges.
+* `tk dep cycle` must report no cycles. `scripts/check` runs this check before docs validation,
+  formatting, clippy, and tests.
 
 # The one-ticket-per-change rule
 
