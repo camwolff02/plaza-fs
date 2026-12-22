@@ -27,3 +27,11 @@ PR #5 exposed the root cause in GitHub Actions: Corepack selected pnpm 12.30.1 f
 **2026-12-22T05:07:11Z**
 
 Local validation passed: package-directory Corepack resolved pnpm 12.29.0, frozen install succeeded, Svelte check found zero errors/warnings, production UI build succeeded, and scripts/check passed. Platform CI is still needed to verify the workflow change on its runner.
+
+**2026-12-22T05:14:30Z**
+
+origin/main advanced with a Linux desktop CI job after the initial ticket branch was made. Updated both current Linux and macOS jobs to run pnpm from apps/plaza-ui, so Corepack resolves the package's 12.29.0 pin in each job.
+
+**2026-12-22T05:15:39Z**
+
+Both workflow jobs now run package commands from the UI package directory. Local pinned-version install, Svelte check, production build, Linux native Tauri build, and scripts/check all passed. CI and independent review remain pending.
