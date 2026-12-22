@@ -4,7 +4,7 @@ title: "ADR-0009: Zero-admin onboarding and pairing"
 description: "Onboarding pairs devices through an out-of-band signed invitation without accounts, domains, or operator infrastructure."
 tags: [decision, onboarding, pairing, identity, privacy]
 status: draft
-generated: { by: lumo/opus-4.6, at: "2026-12-22T05:30:00Z" }
+generated: { by: codex/gpt-6.1-terra, at: "2026-12-22T08:00:00Z" }
 sources:
   - id: srs
     resource: ../requirements/srs.md
@@ -31,10 +31,10 @@ invitation before granting access, and that relays are connectivity helpers, nev
 authorities.[^srs]
 
 The two-peer MVP requires the exchanging of node addresses out of band and a manual
-allowlist.[^mvp] The desktop UI has since implemented guided mutual pairing: a sender
-presents an invitation, a receiver pastes or scans it, and both sides show persistent pairing
-status. The missing piece is the normative specification of that flow and of the boundaries
-between the default zero-admin path and the operator-controlled path.
+allowlist.[^mvp] The desktop UI guides users through exchanging and adding addresses on both
+devices, and stores paired addresses locally. Invitation import and QR scanning remain future
+work. This decision specifies the intended flow and the boundaries between the default
+zero-admin path and the operator-controlled path.
 
 ## Decision outcome
 
