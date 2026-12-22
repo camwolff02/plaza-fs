@@ -27,7 +27,7 @@ struct UiPeer {
 }
 
 #[derive(Default)]
-struct ReceiverState(Mutex<Option<Arc<mvp::Receiver>>>);
+struct ReceiverState(Arc<Mutex<Option<Arc<mvp::Receiver>>>>);
 
 fn state_dir(app: &AppHandle) -> Result<PathBuf, String> {
     app.path().app_data_dir().map_err(|error| error.to_string())
@@ -102,9 +102,23 @@ async fn receiver_start(
     if let Some(previous) = previous {
         previous.close().await;
     }
+    let app_handle = app.clone();
+    let receiver_state = receiver.inner().0.clone();
     tauri::async_runtime::spawn(async move {
         loop {
-            if next.serve_once().await.is_err() {
+            if let Err(error) = next.serve_once().await {
+                if let Ok(path) = diagnostics_path(&app_handle) {
+                    let message = format!("receiver stopped: {error}");
+                    let _ = plaza_fs::observability::append_desktop_diagnostic(&path, &message);
+                }
+                if let Ok(mut current) = receiver_state.lock() {
+                    if current
+                        .as_ref()
+                        .is_some_and(|active| Arc::ptr_eq(active, &next))
+                    {
+                        *current = None;
+                    }
+                }
                 break;
             }
         }
