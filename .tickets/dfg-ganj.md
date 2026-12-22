@@ -1,6 +1,6 @@
 ---
 id: dfg-ganj
-status: in_progress
+status: closed
 deps: []
 links: []
 created: 2026-12-22T04:08:50Z
