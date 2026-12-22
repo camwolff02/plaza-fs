@@ -1,6 +1,6 @@
 ---
 id: sp-k3fu
-status: in_progress
+status: closed
 deps: []
 links: []
 created: 2026-12-22T04:25:00Z
