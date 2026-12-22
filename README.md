@@ -98,6 +98,8 @@ After installing on the Linux PC and M2 MacBook, use the Plaza app only:
 5. On the other PC choose the paired device under **Sync now**, then choose **Sync now**.
    Refreshing the app shows the resulting file count. Concurrent edits are retained as
    `.plaza-conflict-...` copies instead of being overwritten.
+   If the sync folder runs out of disk space, Plaza explains that space must be freed before
+   retrying and includes the underlying filesystem error.
 
 While a sync is running, the app shows an activity indicator. If the connection times out,
 check that both devices are online and ready to receive, then try again. The pairing stays saved.

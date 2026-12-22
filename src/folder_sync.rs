@@ -14,6 +14,23 @@ pub const DEFAULT_MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
 const STATE_DIRECTORY: &str = ".plaza";
 const STATE_FILE: &str = "sync-state.json";
 const INCOMING_DIRECTORY: &str = "incoming";
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+const ENOSPC_OS_ERROR: i32 = 28;
+
+pub(crate) fn is_storage_full(error: &std::io::Error) -> bool {
+    if error.kind() == std::io::ErrorKind::StorageFull {
+        return true;
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        error.raw_os_error() == Some(ENOSPC_OS_ERROR)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        false
+    }
+}
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum FolderError {
@@ -28,6 +45,7 @@ pub enum FolderError {
     ConflictExists,
     StateMissing,
     Io(String),
+    StorageFull(String),
     Serialization(String),
 }
 
@@ -49,6 +67,10 @@ impl Display for FolderError {
             Self::ConflictExists => write!(f, "conflict destination already exists"),
             Self::StateMissing => write!(f, "no synchronized base snapshot exists"),
             Self::Io(reason) => write!(f, "filesystem error: {reason}"),
+            Self::StorageFull(reason) => write!(
+                f,
+                "disk is full. Free space on this device and try again. Details: {reason}"
+            ),
             Self::Serialization(reason) => write!(f, "state serialization error: {reason}"),
         }
     }
@@ -58,7 +80,11 @@ impl Error for FolderError {}
 
 impl From<std::io::Error> for FolderError {
     fn from(error: std::io::Error) -> Self {
-        Self::Io(error.to_string())
+        if is_storage_full(&error) {
+            Self::StorageFull(error.to_string())
+        } else {
+            Self::Io(error.to_string())
+        }
     }
 }
 
@@ -422,6 +448,29 @@ fn atomic_write(
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn storage_full_error_gives_recovery_guidance() {
+        let error = FolderError::from(std::io::Error::new(
+            std::io::ErrorKind::StorageFull,
+            "simulated storage exhaustion",
+        ));
+        let message = error.to_string();
+
+        assert!(message.contains("disk is full"));
+        assert!(message.contains("Free space on this device and try again"));
+        assert!(message.contains("simulated storage exhaustion"));
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn enospc_os_error_is_classified_as_storage_full() {
+        let error = std::io::Error::from_raw_os_error(ENOSPC_OS_ERROR);
+        assert!(is_storage_full(&error));
+
+        let message = FolderError::from(error).to_string();
+        assert!(message.contains("disk is full"));
+    }
 
     fn temp_root(label: &str) -> PathBuf {
         let nanos = SystemTime::now()
