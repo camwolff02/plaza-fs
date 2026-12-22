@@ -1,6 +1,6 @@
 ---
 id: pf-oirg
-status: in_progress
+status: closed
 deps: [pf-x0ra]
 links: []
 created: 2026-12-18T05:24:45Z
@@ -23,3 +23,7 @@ A gated feature enables dev-only behavior, release builds are unchanged and pass
 **2026-12-18T07:22:21Z**
 
 Development channel and visible marking landed in 467df44. Linux packaging selection is implemented in this branch. Remaining: integrate the exporter from pf-x0ra once it is complete, verify desktop builds on Linux and macOS, and run the gate before closing.
+
+**2026-12-22T23:44:40Z**
+
+superseded by the MVP refactor (ADR-0010)

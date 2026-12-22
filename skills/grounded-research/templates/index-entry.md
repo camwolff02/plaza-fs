@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Index entries
 
 Where: the `index.md` of the directory that contains the concept (for `docs/research/foo.md`

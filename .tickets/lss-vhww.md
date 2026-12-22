@@ -1,6 +1,6 @@
 ---
 id: lss-vhww
-status: in_progress
+status: closed
 deps: []
 links: []
 created: 2026-12-22T04:25:15Z
@@ -23,3 +23,7 @@ A reproducible two-device LAN smoke test transfers regular files in both directi
 **2026-12-22T04:50:06Z**
 
 Diagnostic change records the receiver error and clears stale receiving status, with an Arc identity guard so an old receiver cannot clear its replacement. scripts/check passed after allowing Iroh socket binds; devenv cargo check for the Tauri crate passed. The reported two-device LAN outcome has not been reproduced here because neither physical endpoint is available to this session, so root cause and end-to-end transfer remain unverified.
+
+**2026-12-22T23:44:40Z**
+
+superseded by the MVP refactor (ADR-0010)

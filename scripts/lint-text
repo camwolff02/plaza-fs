@@ -1,0 +1,49 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Repository text rules: SPDX headers on sources and no em dashes anywhere tracked."""
+
+import pathlib
+import subprocess
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+SPDX_EXT = {".rs", ".ts", ".js", ".svelte", ".py", ".sh", ".proto", ".toml", ".nix", ".yml", ".yaml"}
+SPDX_SKIP_PREFIX = (".tickets/", "LICENSE", "LICENSES/", "spec/vectors/", "docs/research/")
+SPDX_SKIP_NAME = {"Cargo.lock", "package-lock.json", "devenv.lock", "rust-toolchain.toml",
+                  "rustfmt.toml", "clippy.toml", "devenv.yaml"}
+EM_DASH = "\u2014"
+
+
+def tracked():
+    out = subprocess.run(["git", "ls-files", "-co", "--exclude-standard"], cwd=ROOT,
+                         check=True, capture_output=True, text=True).stdout
+    return [p for p in out.splitlines() if (ROOT / p).is_file()]
+
+
+def main():
+    problems = []
+    for rel in tracked():
+        path = ROOT / rel
+        if path.suffix in {".png", ".icns", ".ico", ".jpg", ".svg", ".zip"}:
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+        for n, line in enumerate(text.splitlines(), 1):
+            if EM_DASH in line:
+                problems.append(f"{rel}:{n}: em dash")
+        is_script = rel.startswith("scripts/") and "\n" in text and text.startswith("#!")
+        wants_spdx = (path.suffix in SPDX_EXT or is_script or rel.endswith(".md")) and \
+            not rel.startswith(SPDX_SKIP_PREFIX) and path.name not in SPDX_SKIP_NAME and \
+            "/gen/" not in rel
+        if wants_spdx and "SPDX-License-Identifier:" not in "\n".join(text.splitlines()[:5]):
+            problems.append(f"{rel}: missing SPDX-License-Identifier in the first 5 lines")
+    for p in problems:
+        print(p)
+    print(f"lint-text: {len(problems)} problems")
+    sys.exit(1 if problems else 0)
+
+
+if __name__ == "__main__":
+    main()

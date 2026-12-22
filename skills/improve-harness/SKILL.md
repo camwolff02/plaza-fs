@@ -2,12 +2,13 @@
 name: improve-harness
 description: Improve Plaza's repository-specific agent harness, including agent instructions, skills, workflow automation, and Codex or other harness permissions and sandbox configuration. Use when asked to change how agents work in this repository or diagnose a harness-specific obstacle.
 ---
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
 # Improve the Plaza agent harness
 
 Use this skill when a user asks to change agent behavior or remove friction in Plaza's agent
 workflow. Work from the requested outcome, including the named harnesses and the scope of the
-authorization. Follow `AGENTS.md` for tickets, worktrees, checks, and delivery.
+authorization. Follow `AGENTS.md` and [implement-change](../implement-change/SKILL.md) for tickets, checks and delivery.
 
 1. Inspect the relevant current instructions, skills, scripts, configuration, available tools,
    and existing tickets. Identify the actual execution surface (for example Codex CLI, app,
@@ -32,8 +33,9 @@ authorization. Follow `AGENTS.md` for tickets, worktrees, checks, and delivery.
    and explain separately any remaining settings that only the user or an administrator can
    change. A repository instruction or an approval policy cannot override a sandbox, managed
    policy, credential scope, or remote branch rule. Disabling prompts alone does not grant access.
-5. Make the workflow discoverable to the harnesses in scope, using the shared `skills/` source
-   of truth and existing adapters where appropriate. Keep instructions actionable and avoid
+5. Make the workflow discoverable to the harnesses in scope. `skills/` is the source of truth;
+   `.claude/skills/`, `.opencode/skills/` and `.agents/skills/` hold relative symlinks to each
+   skill folder, and `CLAUDE.md` is a pointer to `AGENTS.md`. Update `skills/README.md`. Keep instructions actionable and avoid
    duplicating durable rules across files. Update the affected docs when required.
 6. Verify the actual requested path where feasible, including permitted operations and relevant
    boundaries, using isolated test resources. Check both that intended actions succeed and that

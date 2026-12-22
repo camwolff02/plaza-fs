@@ -1,15 +1,46 @@
 #!/usr/bin/env bash
-# The one gate: docs validation (OKF v0.3) + fmt + clippy + tests.
+# SPDX-License-Identifier: AGPL-3.0-only
+# The gate. Fast tier by default; --full adds proofs, cluster tests and UI checks (what CI runs).
+# Each step prints "check: <step>: ok" or stops with its output. Use --skip <step> to skip
+# a step you cannot run, and say so when you report.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-cycle_output=$(scripts/tk dep cycle)
-if [[ "$cycle_output" != "No dependency cycles found" ]]; then
-    echo "$cycle_output" >&2
-    echo "ticket dependency cycles found" >&2
-    exit 1
+
+full=0
+skips=()
+while [ $# -gt 0 ]; do
+    case "$1" in
+    --full) full=1 ;;
+    --skip) skips+=("$2"); shift ;;
+    -h | --help) sed -n 2,5p "$0"; exit 0 ;;
+    *) echo "check: unknown argument $1" >&2; exit 64 ;;
+    esac
+    shift
+done
+
+[ -f .tools/env.sh ] && . .tools/env.sh
+
+step() {
+    local name="$1"; shift
+    for s in "${skips[@]+"${skips[@]}"}"; do
+        if [ "$s" = "$name" ]; then echo "check: $name: SKIPPED by request"; return 0; fi
+    done
+    echo "check: $name: running"
+    "$@"
+    echo "check: $name: ok"
+}
+
+step text scripts/lint-text
+step tickets bash -c 'out=$(scripts/tk dep cycle); [ "$out" = "No dependency cycles found" ] || { echo "$out"; exit 1; }'
+step docs python3 scripts/okf_validate.py docs/research --strict
+step trace python3 scripts/trace --check
+step fmt cargo fmt --all --check
+step clippy cargo clippy --locked --workspace --all-targets -- -D warnings
+step test cargo test --locked --workspace --exclude plaza-testkit
+if [ "$full" = 1 ]; then
+    step verus cargo verus verify -p plaza-core
+    step cluster cargo test --locked -p plaza-testkit -- --test-threads 2
+    step ui bash -c 'cd apps/plaza-desktop && npm ci --no-audit --no-fund && npm run icons && npm run check && npm test && npm run build'
+    step desktop cargo check --locked --manifest-path apps/plaza-desktop/src-tauri/Cargo.toml
 fi
-command -v uv >/dev/null || { echo "missing: uv (https://docs.astral.sh/uv), needed to validate docs/" >&2; exit 1; }
-uv run --script scripts/okf_validate.py docs --strict
-cargo fmt --all --check
-cargo clippy --locked --workspace --all-targets
-cargo test --locked --workspace --all-targets
+echo "check: all steps passed (tier: $([ "$full" = 1 ] && echo full || echo fast))"

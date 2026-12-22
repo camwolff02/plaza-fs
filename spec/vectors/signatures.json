@@ -1,0 +1,69 @@
+{
+  "cases": [
+    {
+      "body_hex": "706c617a61207465737420626f64792030",
+      "context": "plaza/device-cert/v1",
+      "envelope_id_hex": "f46dc9fafa61c8cf3d219a12105c19491e41f6e3ed80e77bf26fe37edabb8825",
+      "seed_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "signature_hex": "d7a46c588b1f91be4cd3f170cf8cefab7d6104cc64710a3d152c675d0b4a9fe0323913ee3080dece633e569d89b872bdc96d079db1d6ff58bdd44ad908c94e0f",
+      "signer_hex": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8"
+    },
+    {
+      "body_hex": "706c617a61207465737420626f64792031",
+      "context": "plaza/persona-profile/v1",
+      "envelope_id_hex": "fde9a3871a19062236e7331a3404446d2ce7fc89911aa7f3247ab13acda247c3",
+      "seed_hex": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
+      "signature_hex": "93d9c70626c4849fb9b38ae1b01909a2cb687382d5be9e1b7c9c86fa315b12d30a7fc5520a6efa95f828732441236bba3e641e3f0b3801ba8187cc65835c340d",
+      "signer_hex": "79b5562e8fe654f94078b112e8a98ba7901f853ae695bed7e0e3910bad049664"
+    },
+    {
+      "body_hex": "706c617a61207465737420626f64792032",
+      "context": "plaza/folder-genesis/v1",
+      "envelope_id_hex": "58a3d29fbf32f00a2935c1e92f320bab9d1aaceec82cd2cb26addfd32f143f62",
+      "seed_hex": "02030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f2021",
+      "signature_hex": "4a29442506dbbc3cdea04a7ca9ea44a297bceaf1231c1f9133fb93b13ac5191c85fb5f1974fe0b3c720acb3eabbbd83a5dfb5044b8f37615195715bc6688d60a",
+      "signer_hex": "43cdc023d22d5f9e107d1a0693457d35d1d10eb7d21c721192f56f5de40665d3"
+    },
+    {
+      "body_hex": "706c617a61207465737420626f64792033",
+      "context": "plaza/acl-op/v1",
+      "envelope_id_hex": "e1035d39faa7497fce8985057790c21353ba2bf59e5e283d52243083551116f4",
+      "seed_hex": "030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122",
+      "signature_hex": "9a90fc11b9741eee59e03cf1b4365c2f02c74d8193670d9f1f927261bb6879f2afb720977c25a70b0718ea2d692770571d21ad1f38845f0b1f426ae212995c05",
+      "signer_hex": "481ede772da15785c9e59a086201b8c3f9c307129e3fc6d7f34aa4dfed5814e5"
+    },
+    {
+      "body_hex": "706c617a61207465737420626f64792034",
+      "context": "plaza/invite-claim/v1",
+      "envelope_id_hex": "596f8a4f23ea9a9c2d7c61fea0d69bae48839d6d68f714347e9b5c15497ba58d",
+      "seed_hex": "0405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20212223",
+      "signature_hex": "81d9454019f7aea93d4bc0762e0855c869175816b056e353f3cbb307d63c9b925341e83491b9e4ccb07085bdfec6f95fb6c91946ac1908835a5d6cb278758305",
+      "signer_hex": "51998ccfdfffd83d9724490818ca22a97a030d18bb2a9d74668f72b81c3fa588"
+    },
+    {
+      "body_hex": "706c617a61207465737420626f64792035",
+      "context": "plaza/lease-transfer/v1",
+      "envelope_id_hex": "32f1d7e0cbda18982b2f0c0067335c4b4d2d093cb8465149084b1bd84fa05732",
+      "seed_hex": "05060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f2021222324",
+      "signature_hex": "18512c13cf95165702eabfdcf4025e3ad24912b8a49c98fe0c4d6a5941c56fce3ce5d152d55e767f9db4df61bd38d91dcde9f631c4b1b90d4bb541d36d009c06",
+      "signer_hex": "c99e2b37de93002df68326a785493cd4aa487d1a45fa2117aa105048923bf781"
+    },
+    {
+      "body_hex": "706c617a61207465737420626f64792036",
+      "context": "plaza/announce/v1",
+      "envelope_id_hex": "d481d621b8eb8492c58ba07ec8b01652e13eb63ea428bb26dc38f78db67a4bfc",
+      "seed_hex": "060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425",
+      "signature_hex": "14ac9ffa4bb6ae44500583cbca2eaa133aed36ba0721a3f8532fc20674bba75f91bd4595446b81d70d695cefa4372f2a55f172c325524d616fd472218fd66708",
+      "signer_hex": "aaa3fed4b0f14ba274faa5837c78aec0ee9f9ab5ca66b97b4201b875f6a896ca"
+    },
+    {
+      "body_hex": "706c617a61207465737420626f64792037",
+      "context": "plaza/release/v1",
+      "envelope_id_hex": "1d65c28af1e9df7852c9dba279b51af27cd109ac58a5d4da7ed0b21ef450d140",
+      "seed_hex": "0708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20212223242526",
+      "signature_hex": "51bb7b02fca28c9978b0e56e52d6558f6024d9be373f9ac75d4953a1c7b4f257df89aeebde03c259d3f23ee3d4cc9102a5519c0747a406686f01bf3be78f0c0a",
+      "signer_hex": "00d05a1d1ea251396d557afbd4588b3c6d99dbeb972fed10a32562ea26dcdcfa"
+    }
+  ],
+  "description": "Signature input is context UTF-8 || 0x00 || body. envelope_id is BLAKE3-256 of the protobuf-encoded Signed{body, signer, signature}."
+}

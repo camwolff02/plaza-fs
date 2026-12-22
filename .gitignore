@@ -2,3 +2,6 @@
 target/
 .devenv/
 dist/
+.tools/
+target/
+node_modules/

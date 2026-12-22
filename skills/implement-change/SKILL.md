@@ -1,0 +1,63 @@
+---
+name: implement-change
+description: Implement one ticket end to end, from claim to merged pull request, with trace citations, the gate and evidence rows. Use for any code, spec or docs change in this repository.
+---
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+# Implement a change
+
+Do one ticket at a time. Keep the change under about 400 changed lines. Run every command
+from the repository root. Rules are in [AGENTS.md](../../AGENTS.md); the lifecycle is in
+[docs/process/lifecycle.md](../../docs/process/lifecycle.md).
+
+## Steps
+
+1. **Find the ticket.** `scripts/tk ls | grep -i <word>` and `scripts/board`. If none
+   covers the work, create one: `scripts/tk create "title" -t task -d "..." --acceptance "..."`.
+   A ticket spanning several changes becomes an epic with child tickets.
+2. **Claim it.** `scripts/tk start <id>`. Create a topic branch: `git switch -c <type>/<id>-<slug>`.
+   Never commit on `main`.
+3. **Read what it serves.** `scripts/tk show <id>` lists `reqs:`. Read each requirement in
+   `docs/requirements/` and the spec sections that cite it (`grep -rn REQ-XXX-NNN spec docs`).
+   If `reqs:` is empty, add the requirement, or write in the ticket why none applies.
+4. **Look for what exists.** Before a new helper: `grep -rn "fn <name>" crates/`. Put a bug
+   fix where every caller routes through it.
+5. **Change in this order:** spec (and `spec/proto/plaza.proto`, vectors), then code, then tests.
+   Pure logic goes in `plaza-core` (see [write-proof](../write-proof/SKILL.md)).
+6. **Cite.** Mark the implementing item `// REQ-SYN-002`. Mark each test or proof
+   `// verifies REQ-SYN-002`. Add the ID to the spec section.
+7. **Run the gate.** `scripts/check`. Fix until it prints `check: all steps passed`. For
+   work that touches proofs, cluster tests or the UI, run `scripts/check --full`. Quote the
+   command and its last lines. Name any step you skipped and why.
+8. **Rebuild the trace.** `scripts/trace`, then `scripts/trace --check`. Commit the updated
+   `docs/requirements/trace.md`.
+9. **Write the ticket record.** Fill these sections with `scripts/tk add-note <id> "..."`:
+   - `## Decisions`: one row per choice nobody asked for (choice, options, reason, req id),
+     or `NO AGENT DECISIONS: <why>`.
+   - `## Evidence`: one row per requirement in `reqs:`:
+     `| REQ-SYN-002 | scripts/check | all steps passed | <commit> | author (low) |`.
+     A check you could not run is `NOT VERIFIED: REQ-SYN-002: <reason>`.
+   An author's own claim is the weakest evidence. A reviewer's row or an executed check
+   raises it.
+10. **Update docs.** If the change touched a command, a layout or a decision, follow
+    [update-docs](../update-docs/SKILL.md). A new decision is an ADR in `docs/decisions/`.
+11. **Commit.** One focused commit message that names the ticket id and requirement ids.
+    Do not stage files you did not change.
+12. **Open the pull request** against `main`. Put the evidence rows in its description.
+13. **Review.** A different agent or person runs [review-change](../review-change/SKILL.md).
+    Answer every row: fixed (with the commit) or not a defect (with the reason).
+14. **Close.** After merge and green CI: `scripts/tk close <id>`. An unfinished ticket stays
+    open with a note that says what is left.
+
+## Done looks like
+
+- `scripts/check` output quoted, and `--full` quoted where it applies.
+- `scripts/trace --check` passes.
+- Every requirement in `reqs:` has an evidence row or a `NOT VERIFIED` line.
+- No em dash, no new dependency without a decision line, no defect fixed outside the ticket.
+- The ticket has notes, and is closed only after merge.
+
+## When to stop and ask
+
+Stop and write the question in the ticket (`scripts/tk add-note`) when the work needs a
+design choice, a security judgment, or a change to an `accepted` or `baselined` requirement.
+Never weaken a proof, test or lint to pass the gate.

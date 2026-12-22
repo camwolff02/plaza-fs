@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+[package]
+name = "plaza-discovery"
+description = "Global discovery server for Plaza"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[lib]
+name = "plaza_discovery"
+path = "src/lib.rs"
+
+[[bin]]
+name = "plaza-discovery"
+path = "src/main.rs"
+
+[dependencies]
+plaza-proto.workspace = true
+prost.workspace = true
+axum.workspace = true
+clap.workspace = true
+tokio.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+reqwest.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,26 @@
+{
+  "cases": [
+    {
+      "device_id": "AOQQPP7-TZYIL44-HLQ3UMO-OS6ATFL-T6JVRQT-OSQ2XYH-53SDGIE-SVGG4AV",
+      "folder_id": "aoqqpp7tzyil4hlq3umoos6atft6jvrqtosq2xy53sdgiesvgg4a",
+      "persona_id": "AOQQPP7-TZYIL44-HLQ3UMO-OS6ATFL-T6JVRQT-OSQ2XYH-53SDGIE-SVGG4AV",
+      "public_hex": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "seed_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+    },
+    {
+      "device_id": "PG2VMLU-P4ZKPSD-QDYWEJO-RKMLU6K-IB7BJ24-2K35V76-A4OIQXL-IESZSAI",
+      "folder_id": "pg2vmlup4zkpsqdywejorkmlu6ib7bj242k35v7a4oiqxlieszsa",
+      "persona_id": "PG2VMLU-P4ZKPSD-QDYWEJO-RKMLU6K-IB7BJ24-2K35V76-A4OIQXL-IESZSAI",
+      "public_hex": "79b5562e8fe654f94078b112e8a98ba7901f853ae695bed7e0e3910bad049664",
+      "seed_hex": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20"
+    },
+    {
+      "device_id": "BO6DI2S-XMZ6DQO-AJAXWOH-7V7FDUU-WF7X7KG-7GS6W7F-UAWZMNP-3PFV4AQ",
+      "folder_id": "bo6di2sxmz6dqajaxwoh7v7fduwf7x7kg7gs6w7uawzmnp3pfv4a",
+      "persona_id": "BO6DI2S-XMZ6DQO-AJAXWOH-7V7FDUU-WF7X7KG-7GS6W7F-UAWZMNP-3PFV4AQ",
+      "public_hex": "0bbc346a57667c380120bd9c7fd7e51d2c5fdfea37cd2f5bf405b2c6bf6f2d78",
+      "seed_hex": "6465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f80818283"
+    }
+  ],
+  "description": "Display forms of a 32-byte value: luhn32 grouped (device, persona) and lowercase base32 (folder, op)."
+}

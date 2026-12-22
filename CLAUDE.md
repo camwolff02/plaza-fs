@@ -1,4 +1,3 @@
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Plaza FS
-
-Read [AGENTS.md](AGENTS.md). It is the canonical guide for every harness and human; this file
-only points to it. Skills live in `skills/` (plain markdown, followable by hand).
+Read [AGENTS.md](AGENTS.md): the canonical guide for every harness and human. Skills are in `skills/`.

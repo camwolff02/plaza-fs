@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+[package]
+name = "plaza-net"
+description = "Transport, PXP sessions and discovery clients for Plaza"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+plaza-proto.workspace = true
+iroh.workspace = true
+prost.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+rand.workspace = true
+socket2 = { version = "0.6", features = ["all"] }
+
+[dev-dependencies]
+plaza-discovery = { path = "../plaza-discovery" }
+futures-util.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

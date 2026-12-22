@@ -1,6 +1,6 @@
 ---
 id: pf-gz91
-status: in_progress
+status: closed
 deps: [pf-oirg]
 links: []
 created: 2026-12-18T05:24:45Z
@@ -17,3 +17,9 @@ Dev installs receive remotely flashed updates: a signed manifest from a pinned e
 
 A signed update manifest is fetched from a pinned endpoint, verified before apply, and applied as a backend swap or frontend reload with both an automatic mode and a manual button; a failed or corrupt update rolls back to the previous version; the mechanism exists only in the dev flavor and the gate stays green.
 
+
+## Notes
+
+**2026-12-22T23:44:40Z**
+
+superseded by the MVP refactor (ADR-0010)

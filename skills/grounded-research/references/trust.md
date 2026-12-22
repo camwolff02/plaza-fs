@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Trust, freshness, and conflict rules
 
 The exact rules for reading concepts out of the bundle and reporting how far a reader can

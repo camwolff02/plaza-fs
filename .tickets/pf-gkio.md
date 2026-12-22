@@ -1,6 +1,6 @@
 ---
 id: pf-gkio
-status: in_progress
+status: closed
 deps: []
 links: []
 created: 2026-12-22T01:45:06Z
@@ -20,3 +20,7 @@ Assess Zenoh key expressions, pub/sub/query/storage, peer/router topology and da
 **2026-12-22T01:47:59Z**
 
 Draft concept added: docs/research/zenoh.md. Research gate passed OKF; full scripts/check has two Iroh socket-bind test failures in this environment.
+
+**2026-12-22T23:44:39Z**
+
+superseded by the MVP refactor (ADR-0010)

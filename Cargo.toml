@@ -1,42 +1,107 @@
-[package]
-name = "plaza-fs"
-version = "0.1.0"
-edition = "2024"
-
-[dependencies]
-blake3 = "1"
-iroh = "1.7"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
-tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
-
-# Opt-in remote telemetry (ticket pf-x0ra). Disabled by default; default builds
-# compile and behave exactly as before, with local tracing and diagnostics only.
-opentelemetry = { version = "0.30", optional = true, default-features = false, features = ["trace", "metrics", "logs"] }
-opentelemetry_sdk = { version = "0.30", optional = true, default-features = false, features = ["trace", "metrics", "logs", "rt-tokio", "testing"] }
-opentelemetry-otlp = { version = "0.30", optional = true, default-features = false, features = ["trace", "metrics", "logs", "grpc-tonic", "tls-roots"] }
-opentelemetry-appender-tracing = { version = "0.30", optional = true }
-tracing-opentelemetry = { version = "0.31", optional = true }
-
-base64 = { version = "0.22", optional = true }
-ed25519-dalek = { version = "3", default-features = false, optional = true }
-reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2"], optional = true }
-
-[features]
-otel-export = [
-    "dep:opentelemetry",
-    "dep:opentelemetry_sdk",
-    "dep:opentelemetry-otlp",
-    "dep:opentelemetry-appender-tracing",
-    "dep:tracing-opentelemetry",
+# SPDX-License-Identifier: AGPL-3.0-only
+[workspace]
+resolver = "3"
+members = [
+    "crates/plaza-core",
+    "crates/plaza-proto",
+    "crates/plaza-store",
+    "crates/plaza-sync",
+    "crates/plaza-net",
+    "crates/plaza-node",
+    "crates/plaza-cli",
+    "crates/plaza-discovery",
+    "crates/plaza-testkit",
+]
+default-members = [
+    "crates/plaza-core",
+    "crates/plaza-proto",
+    "crates/plaza-store",
+    "crates/plaza-sync",
+    "crates/plaza-net",
+    "crates/plaza-node",
+    "crates/plaza-cli",
+    "crates/plaza-discovery",
+    "crates/plaza-testkit",
 ]
 
-dev-channel = ["dep:base64", "dep:ed25519-dalek", "dep:reqwest"]
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "AGPL-3.0-only"
+repository = "https://github.com/camwolff02/plaza-fs"
+authors = ["The Plaza contributors"]
 
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+unused_must_use = "deny"
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(verus_keep_ghost)", "cfg(verus_keep_ghost_body)"] }
 
-[[bin]]
-name = "plaza-dev"
-path = "src/bin/plaza-dev.rs"
-required-features = ["dev-channel"]
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+indexing_slicing = "deny"
+arithmetic_side_effects = "deny"
+cast_possible_truncation = "deny"
+cast_sign_loss = "deny"
+cast_possible_wrap = "deny"
+as_conversions = "deny"
+dbg_macro = "deny"
+print_stdout = "warn"
+wildcard_enum_match_arm = "warn"
+
+[workspace.dependencies]
+plaza-core = { path = "crates/plaza-core" }
+plaza-proto = { path = "crates/plaza-proto" }
+plaza-store = { path = "crates/plaza-store" }
+plaza-sync = { path = "crates/plaza-sync" }
+plaza-net = { path = "crates/plaza-net" }
+plaza-node = { path = "crates/plaza-node" }
+plaza-testkit = { path = "crates/plaza-testkit" }
+
+vstd = "=0.0.0-2026-12-20-0236"
+
+anyhow = "1"
+axum = "0.8"
+blake3 = "1"
+bytes = "1"
+clap = { version = "4.6", features = ["derive", "env"] }
+data-encoding = "2.11"
+dav-server = { version = "0.12", default-features = false, features = ["localfs"] }
+ed25519-dalek = { version = "3", features = ["rand_core"] }
+futures-util = "0.3"
+globset = "0.4"
+http-body-util = "0.1"
+hyper = "1"
+iroh = "1.7"
+libc = "0.2"
+notify = "9"
+prost = "0.14"
+prost-build = "0.14"
+protox = "0.10"
+rand = "0.10"
+redb = "5"
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+time = { version = "0.3", features = ["formatting", "macros"] }
+tokio = { version = "1", features = ["full"] }
+tokio-util = "0.7"
+toml = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"] }
+
+proptest = "1.12"
+tempfile = "3"
+
+[profile.release]
+overflow-checks = true
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 1

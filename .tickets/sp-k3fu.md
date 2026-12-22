@@ -1,6 +1,6 @@
 ---
 id: sp-k3fu
-status: in_progress
+status: closed
 deps: []
 links: []
 created: 2026-12-22T04:25:00Z
@@ -29,3 +29,7 @@ User observed an Iroh timeout on the Mac. Updated UI handling to translate commo
 User reported a timed-out Iroh request on macOS. Common timeout and connection-loss errors now receive a specific offline/retry message; the UI also confirms the saved pairing remains intact. UI validation passed after the update.
 
 The current UI refreshes the total folder file count after sync. It does not report how many files were transferred; that acceptance criterion remains open.
+
+**2026-12-22T23:44:40Z**
+
+superseded by the MVP refactor (ADR-0010)

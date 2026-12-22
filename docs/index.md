@@ -1,59 +1,26 @@
----
-okf_version: "0.3"
-title: "Plaza FS knowledge bundle"
-description: "Durable knowledge for the Plaza FS project: requirements, decisions, research findings, and the conventions that keep this bundle trustworthy."
-x-plaza-fs-phase: implementation
----
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+# Plaza documentation
 
-# Plaza FS
+Start with [AGENTS.md](../AGENTS.md). This page is a map of `docs/`. The wire protocol is
+in [spec/](../spec/README.md), not here.
 
-[Plaza FS](https://github.com/cam/plaza-fs) is a decentralized, self-hosted file storage
-and sync system: Syncthing-inspired device-to-device sync with a Google-Drive-like
-experience. This bundle holds the durable knowledge of the project. Work (planned, in
-progress, done) lives in [.tickets/](https://github.com/cam/plaza-fs/tree/main/.tickets);
-facts and decisions live here.
+```mermaid
+flowchart LR
+  R[requirements] --> D[design]
+  R --> S[spec/]
+  D --> X[decisions]
+  RS[research] --> X
+  D --> C[crates/]
+```
 
-The project is in the **implementation phase**: requirements, protocol, and prototype work
-trace to the completed research findings. Read
-[AGENTS.md](https://github.com/cam/plaza-fs/blob/main/AGENTS.md) first if you are an
-agent or a new collaborator.
-
-## Top level
-
-* [Documentation conventions](okf-conventions.md) - how this bundle is written and
-  maintained, using OKF v0.3 fully.
-* [Reproducible development environment](development-environment.md) - devenv setup and
-  project commands for the Rust and Tauri toolchain.
-* [Glossary](glossary.md) - the project vocabulary, one entry per term.
-* [Ticket conventions](tickets.md) - how work is tracked in `.tickets/` and driven by
-  `scripts/tk`.
-
-## Requirements
-
-* [SRS](requirements/srs.md) - testable functional and quality requirements for the
-  prototype and later implementations.
-
-## Decisions
-
-* [ADR-0001](decisions/adr-0001-okf-v03-bundle.md) - Docs: an OKF v0.3 bundle with
-  per-claim citations and honest trust tiers.
-* [ADR-0002](decisions/adr-0002-research-before-design.md) - Process: research phase
-  first; design starts only after the research tickets are closed.
-* [ADR-0003](decisions/adr-0003-multi-harness-infrastructure.md) - Infra: one set of
-  skills, tickets, and a gate shared by every harness and human.
-* [ADR-0004](decisions/adr-0004-codex-privacy-boundary.md) - Privacy: the `codex` CLI is
-  reserved for public, non-sensitive work.
-* [ADR-0005](decisions/adr-0005-linux-core-and-iroh-quic.md) - Architecture: Linux core
-  daemon and Iroh-backed QUIC.
-* [ADR-0006](decisions/adr-0006-scoped-capabilities-and-replica-targets.md) - Architecture:
-  scoped capabilities, future-access revocation, and encrypted replica targets.
-
-## Protocol
-
-* [Plaza Protocol v1](protocol/v1.md) - QUIC application handshake, repository transfer, and
-  invitation format.
-
-## Research
-
-* [Research plan](research/plan.md) - the topics, the method, and the question each
-  concept must answer.
+| Folder or file | What it holds |
+|---|---|
+| [design/](design/architecture.md) | How the reference implementation is built: crates, layers, data flow. |
+| [process/](process/lifecycle.md) | The lifecycle, [engineering rules](process/engineering-rules.md) and [review method](process/review.md). |
+| [requirements/](requirements/index.md) | The living list of `REQ-` ids and the generated [trace matrix](requirements/trace.md). |
+| [decisions/](decisions/index.md) | One ADR per decision, with status and the requirements it serves. |
+| [research/](research/index.md) | Cited research findings. This is an OKF v0.3 bundle (see [okf-conventions.md](okf-conventions.md)). |
+| [glossary.md](glossary.md) | The project vocabulary. |
+| [tickets.md](tickets.md) | How work is tracked in `.tickets/`. |
+| [development-environment.md](development-environment.md) | Toolchain, Verus, Node, Colima and the commands. |
+| [log.md](log.md) | Dated history of major changes to the docs. |
