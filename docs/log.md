@@ -2,6 +2,8 @@
 
 ## 2026-12-22
 
+- **Regeneration**: Updated the documented macOS CI runner for ticket `mus-y1zt`.
+
 - **Regeneration**: Added ticket dependency-cycle detection to `scripts/check` and documented
   the gate behavior for ticket `pf-o5lu`.
 
