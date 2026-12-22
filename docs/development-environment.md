@@ -4,7 +4,7 @@ title: "Reproducible development environment"
 description: "How Plaza FS uses devenv to provide its Rust, TypeScript, and Tauri toolchain across supported developer machines."
 tags: [development, devenv, nix, tauri]
 status: draft
-generated: { by: codex/gpt-6.1-terra, at: "2026-12-18T08:00:00Z" }
+generated: { by: codex/gpt-6.1-terra, at: "2026-12-22T05:41:17Z" }
 sources:
   - id: devenv-start
     resource: https://devenv.sh/getting-started/
@@ -186,7 +186,7 @@ Release builds use local diagnostics. See
 ## Platform verification
 
 The standard GitHub Actions workflow runs the repository gate, UI checks, and native desktop builds
-on Ubuntu 24.04 and Apple Silicon macOS 14 for pull requests and `main` updates.[^platform-ci] It
+on Ubuntu 24.04 and Apple Silicon macOS 15 for pull requests and `main` updates.[^platform-ci] It
 confirms that the Linux executable and macOS `.app` bundle are produced. This is a build verification,
 not a GUI launch or two-device network smoke test.
 
