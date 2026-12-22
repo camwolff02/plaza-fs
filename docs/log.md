@@ -2,6 +2,9 @@
 
 ## 2026-12-22
 
+- **Regeneration**: Added ticket dependency-cycle detection to `scripts/check` and documented
+  the gate behavior for ticket `pf-o5lu`.
+
 - **Creation**: Added cited research on per-file durability posture, Signal/libsignal,
   agent-oriented verification, Zenoh, and OpenPGP Web of Trust for tickets `pf-7ao0`,
   `pf-kymj`, `pf-eaxz`, `pf-gkio`, and `pf-cwxr`. Added dogfood direction to `pf-3und`.

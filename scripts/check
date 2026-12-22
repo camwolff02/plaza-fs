@@ -2,6 +2,12 @@
 # The one gate: docs validation (OKF v0.3) + fmt + clippy + tests.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+cycle_output=$(scripts/tk dep cycle)
+if [[ "$cycle_output" != "No dependency cycles found" ]]; then
+    echo "$cycle_output" >&2
+    echo "ticket dependency cycles found" >&2
+    exit 1
+fi
 command -v uv >/dev/null || { echo "missing: uv (https://docs.astral.sh/uv), needed to validate docs/" >&2; exit 1; }
 uv run --script scripts/okf_validate.py docs --strict
 cargo fmt --all --check
