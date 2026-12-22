@@ -1,5 +1,11 @@
 # Log
 
+## 2026-12-22
+
+- **Creation**: Added cited research on per-file durability posture, Signal/libsignal,
+  agent-oriented verification, Zenoh, and OpenPGP Web of Trust for tickets `pf-7ao0`,
+  `pf-kymj`, `pf-eaxz`, `pf-gkio`, and `pf-cwxr`. Added dogfood direction to `pf-3und`.
+
 ## 2026-12-18
 
 - **Creation**: Added the temporary development channel (dev flavor, signed manifest

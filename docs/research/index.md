@@ -26,6 +26,16 @@ Findings from the research phase (epic `pf-vru5`), one cited concept per topic.
   - scoped least-authority sharing, membership epochs, and the boundary of revocation.
 * [Composable encrypted remote backup targets](composable-encrypted-remote-backup.md) -
   storage-only peers, encrypted object replicas, receipts, and retention signaling.
+* [File durability posture and recovery evidence](file-durability-and-recovery.md) -
+  per-file policy status, replica observations, and restore evidence.
+* [Signal protocol and libsignal lessons](signal-protocol-and-libsignal.md) -
+  cryptographic lifecycle and repository practices that may transfer to Plaza.
+* [Verification methods for agent-maintained Rust](agent-software-verification.md) -
+  Loom, Kani, Verus, Lean, TLA+, and staged adoption options.
+* [Zenoh abstractions for distributed data](zenoh.md) -
+  key spaces, pub/sub, queries, storage, and peer/router topologies.
+* [OpenPGP Web of Trust and local trust policy](web-of-trust.md) -
+  certification, delegated trust, and client-local evaluation.
 * [Decentralized transport comparison](decentralized-transport-comparison.md) - Iroh and
   libp2p against Plaza's direct-first, relay-fallback transport contract.
 * [A decentralized programmable data layer](decentralized-programmable-data-layer.md) -

@@ -17,3 +17,13 @@ Threat-model signed, locally evaluated relationship attestations and evaluate DI
 
 A cited threat-model finding and a proposed local policy boundary say whether a typed attestation record is justified.
 
+
+## Notes
+
+**2026-12-22T01:45:28Z**
+
+This research should include OpenPGP Web of Trust and its protocol-linked certification/delegation model, while keeping policy local and scoped.
+
+**2026-12-22T01:47:59Z**
+
+Draft concept added: docs/research/web-of-trust.md. Research gate passed OKF; full scripts/check has two Iroh socket-bind test failures in this environment.

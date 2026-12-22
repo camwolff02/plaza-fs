@@ -55,6 +55,11 @@ before the web, and web findings are recorded as cited concepts. The sketch proj
 | `pf-d7nb` | UI framework trade study | Done: [shells, native files, observability, and file-first apps](ui-platform-observability-and-file-first-apps.md), verdict: adopt. | Tauri plus Svelte choice |
 | `pf-nklr` | Observability | Done: [shells, native files, observability, and file-first apps](ui-platform-observability-and-file-first-apps.md), verdict: adopt/defer. | tracing and OTLP boundary |
 | `pf-tvow` | Supernote Nomad | Done: [shells, native files, observability, and file-first apps](ui-platform-observability-and-file-first-apps.md), verdict: adapt. | E-Ink Android test path |
+| `pf-7ao0` | File durability and recovery status | In progress: [file durability posture and recovery evidence](file-durability-and-recovery.md), verdict: adapt policy plus observed evidence; define a restore drill. | per-file backup posture and recovery UX |
+| `pf-kymj` | Signal protocol and libsignal | In progress: [Signal protocol and libsignal lessons](signal-protocol-and-libsignal.md), verdict: inspire modularity and lifecycle discipline; evaluate protocol fit separately. | cryptographic architecture and repository workflow |
+| `pf-eaxz` | Agent-oriented software verification | In progress: [verification methods](agent-software-verification.md), verdict: evaluate risk-based Loom/Kani/TLA+ pilot; defer broad proof gate. | agent development workflow and CI |
+| `pf-gkio` | Zenoh distributed data abstractions | In progress: [Zenoh](zenoh.md), verdict: inspire and map abstractions; evaluate an adapter only if useful. | transport and data-layer boundary |
+| `pf-cwxr` | Web of Trust and scoped trust attestations | In progress: [OpenPGP Web of Trust](web-of-trust.md), verdict: adapt signed claims with local policy; no global score or implied authority. | identity and trust policy |
 
 # Exit criteria
 

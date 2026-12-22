@@ -23,3 +23,7 @@ Apps can be distributed and installed peer to peer through Plaza, development te
 **2026-12-18T05:25:03Z**
 
 Direction from cam, 2026-12-18: end state is that third-party apps built on Plaza are distributed and installed over the Plaza network the way HTTPS distribution works today, and development logs and telemetry flow through Plaza via realtime sync or streams. This epic supersedes the temporary channel in pf-n0eb.
+
+**2026-12-22T01:45:28Z**
+
+Dogfood horizon from owner: Plaza should eventually replace the owner's home server and related home infrastructure, while also hosting Plaza's own development; use this as a readiness outcome alongside the existing development workflow work.
