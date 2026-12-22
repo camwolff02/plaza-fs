@@ -28,6 +28,7 @@ pub enum FolderError {
     ConflictExists,
     StateMissing,
     Io(String),
+    StorageFull(String),
     Serialization(String),
 }
 
@@ -49,6 +50,10 @@ impl Display for FolderError {
             Self::ConflictExists => write!(f, "conflict destination already exists"),
             Self::StateMissing => write!(f, "no synchronized base snapshot exists"),
             Self::Io(reason) => write!(f, "filesystem error: {reason}"),
+            Self::StorageFull(reason) => write!(
+                f,
+                "disk is full. Free space on this device and try again. Details: {reason}"
+            ),
             Self::Serialization(reason) => write!(f, "state serialization error: {reason}"),
         }
     }
@@ -58,7 +63,11 @@ impl Error for FolderError {}
 
 impl From<std::io::Error> for FolderError {
     fn from(error: std::io::Error) -> Self {
-        Self::Io(error.to_string())
+        if error.kind() == std::io::ErrorKind::StorageFull {
+            Self::StorageFull(error.to_string())
+        } else {
+            Self::Io(error.to_string())
+        }
     }
 }
 
@@ -422,6 +431,19 @@ fn atomic_write(
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn storage_full_error_gives_recovery_guidance() {
+        let error = FolderError::from(std::io::Error::new(
+            std::io::ErrorKind::StorageFull,
+            "simulated storage exhaustion",
+        ));
+        let message = error.to_string();
+
+        assert!(message.contains("disk is full"));
+        assert!(message.contains("Free space on this device and try again"));
+        assert!(message.contains("simulated storage exhaustion"));
+    }
 
     fn temp_root(label: &str) -> PathBuf {
         let nanos = SystemTime::now()

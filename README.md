@@ -98,6 +98,8 @@ After installing on the Linux PC and M2 MacBook, use the Plaza app only:
 5. On the other PC choose the paired device under **Sync now**, then choose **Sync now**.
    Refreshing the app shows the resulting file count. Concurrent edits are retained as
    `.plaza-conflict-...` copies instead of being overwritten.
+   If the sync folder runs out of disk space, Plaza explains that space must be freed before
+   retrying and includes the underlying filesystem error.
 
 The app has no system service, proxy, domain, Docker, Tailscale, or mesh-VPN prerequisite.
 It uses Iroh connectivity while both apps are open. Local diagnostics, with no default remote

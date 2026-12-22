@@ -68,6 +68,18 @@ impl From<String> for MvpError {
     }
 }
 
+impl From<std::io::Error> for MvpError {
+    fn from(error: std::io::Error) -> Self {
+        if error.kind() == std::io::ErrorKind::StorageFull {
+            Self(format!(
+                "disk is full. Free space on this device and try again. Details: {error}"
+            ))
+        } else {
+            Self(error.to_string())
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 struct WireFile {
     entry: SnapshotEntry,
@@ -93,10 +105,7 @@ pub fn initialize(
     repository_id: String,
     folder: PathBuf,
 ) -> Result<(), MvpError> {
-    if !fs::metadata(&folder)
-        .map_err(|error| MvpError(error.to_string()))?
-        .is_dir()
-    {
+    if !fs::metadata(&folder).map_err(MvpError::from)?.is_dir() {
         return Err(MvpError("folder must be an existing directory".to_owned()));
     }
     save_config(
@@ -137,10 +146,7 @@ pub fn paired_peers(state_dir: &Path) -> Result<Vec<MvpPeer>, MvpError> {
 }
 
 pub fn set_folder(state_dir: &Path, folder: PathBuf) -> Result<(), MvpError> {
-    if !fs::metadata(&folder)
-        .map_err(|error| MvpError(error.to_string()))?
-        .is_dir()
-    {
+    if !fs::metadata(&folder).map_err(MvpError::from)?.is_dir() {
         return Err(MvpError("folder must be an existing directory".to_owned()));
     }
     let mut config = load_config(state_dir)?;
@@ -245,13 +251,13 @@ fn config_path(state_dir: &Path) -> PathBuf {
 }
 
 fn save_config(state_dir: &Path, config: &MvpConfig) -> Result<(), MvpError> {
-    fs::create_dir_all(state_dir).map_err(|error| MvpError(error.to_string()))?;
+    fs::create_dir_all(state_dir).map_err(MvpError::from)?;
     let bytes = serde_json::to_vec(config).map_err(|error| MvpError(error.to_string()))?;
-    fs::write(config_path(state_dir), bytes).map_err(|error| MvpError(error.to_string()))
+    fs::write(config_path(state_dir), bytes).map_err(MvpError::from)
 }
 
 fn load_config(state_dir: &Path) -> Result<MvpConfig, MvpError> {
-    let bytes = fs::read(config_path(state_dir)).map_err(|error| MvpError(error.to_string()))?;
+    let bytes = fs::read(config_path(state_dir)).map_err(MvpError::from)?;
     serde_json::from_slice(&bytes).map_err(|error| MvpError(error.to_string()))
 }
 
@@ -273,8 +279,7 @@ fn wire_files(root: &Path, folder: &FolderSnapshot) -> Result<Vec<WireFile>, Mvp
                 MAX_FILE_BYTES
             )));
         }
-        let bytes = fs::read(root.join(entry.path.as_str()))
-            .map_err(|error| MvpError(error.to_string()))?;
+        let bytes = fs::read(root.join(entry.path.as_str())).map_err(MvpError::from)?;
         files.push(WireFile {
             entry: entry.clone(),
             bytes,
@@ -446,6 +451,19 @@ fn transport_error(error: TransportError) -> MvpError {
 mod tests {
     use super::*;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn mvp_storage_full_error_gives_recovery_guidance() {
+        let error = MvpError::from(std::io::Error::new(
+            std::io::ErrorKind::StorageFull,
+            "simulated storage exhaustion",
+        ));
+        let message = error.to_string();
+
+        assert!(message.contains("disk is full"));
+        assert!(message.contains("Free space on this device and try again"));
+        assert!(message.contains("simulated storage exhaustion"));
+    }
 
     fn temporary_directory(label: &str) -> PathBuf {
         let nanos = SystemTime::now()
