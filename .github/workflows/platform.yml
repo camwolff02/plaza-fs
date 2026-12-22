@@ -23,13 +23,16 @@ jobs:
       - name: Enable pnpm
         run: corepack enable
       - name: Install UI dependencies
-        run: pnpm --dir apps/plaza-ui install --frozen-lockfile
+        working-directory: apps/plaza-ui
+        run: pnpm install --frozen-lockfile
       - name: Run repository gate
         run: scripts/check
       - name: Check and build UI
-        run: pnpm --dir apps/plaza-ui check && pnpm --dir apps/plaza-ui build
+        working-directory: apps/plaza-ui
+        run: pnpm check && pnpm build
       - name: Build native Linux application
-        run: pnpm --dir apps/plaza-ui tauri build --no-bundle
+        working-directory: apps/plaza-ui
+        run: pnpm tauri build --no-bundle
       - name: Confirm Linux executable
         run: test -x apps/plaza-ui/src-tauri/target/release/plaza-ui
 
@@ -50,12 +53,15 @@ jobs:
       - name: Confirm Apple Silicon runner
         run: test "$(uname -m)" = arm64
       - name: Install UI dependencies
-        run: pnpm --dir apps/plaza-ui install --frozen-lockfile
+        working-directory: apps/plaza-ui
+        run: pnpm install --frozen-lockfile
       - name: Run repository gate
         run: scripts/check
       - name: Check and build UI
-        run: pnpm --dir apps/plaza-ui check && pnpm --dir apps/plaza-ui build
+        working-directory: apps/plaza-ui
+        run: pnpm check && pnpm build
       - name: Build native macOS application
-        run: pnpm --dir apps/plaza-ui tauri build --bundles app
+        working-directory: apps/plaza-ui
+        run: pnpm tauri build --bundles app
       - name: Confirm application bundle
         run: test -d apps/plaza-ui/src-tauri/target/release/bundle/macos/Plaza.app
