@@ -14,6 +14,15 @@ if ! command -v devenv >/dev/null 2>&1; then
     "https://devenv.sh/getting-started/" >&2
   exit 1
 fi
+if command -v df >/dev/null 2>&1; then
+  available_kb="$(df -Pk "${NIX_STORE:-/nix/store}" 2>/dev/null | awk 'NR == 2 { print $4 }')"
+  if [ -n "$available_kb" ] && [ "$available_kb" -lt 5242880 ]; then
+    printf 'Less than 5 GiB is available for the Nix store; free space before building Plaza.\n' >&2
+    df -h "${NIX_STORE:-/nix/store}" >&2 || true
+    exit 1
+  fi
+fi
+
 if ! command -v git >/dev/null 2>&1; then
   printf '%s\n' "git is required to build Plaza from source." >&2
   exit 1

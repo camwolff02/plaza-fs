@@ -56,8 +56,8 @@ libraries to the native Tauri bundler without relying on distribution-library pa
 install Apple's Command Line Tools with `xcode-select --install` before building; the package
 contains the macOS SDK and toolchain binaries.[^apple-clt] Android still requires its vendor SDK.
 
-If a shell evaluation reports that the Nix store has no free space, measure disk capacity before
-changing the project. Nix garbage collection deletes unreachable store paths, so it is a
+The source installer checks that at least 5 GiB is available on the Nix store filesystem before
+starting its build. If it reports insufficient space, measure disk capacity before changing the project. Nix garbage collection deletes unreachable store paths, so it is a
 machine-wide maintenance action rather than a normal project command.[^nix-store-gc]
 
 ## Commands
@@ -185,9 +185,10 @@ Release builds use local diagnostics. See
 
 ## Platform verification
 
-The standard GitHub Actions checks run the repository gate, UI checks, and a native macOS app
-bundle build on the `macos-14` runner for pull requests and `main` updates.[^platform-ci] This is
-a native build verification, not a two-device network smoke test.
+The standard GitHub Actions workflow runs the repository gate, UI checks, and native desktop builds
+on Ubuntu 24.04 and Apple Silicon macOS 14 for pull requests and `main` updates.[^platform-ci] It
+confirms that the Linux executable and macOS `.app` bundle are produced. This is a build verification,
+not a GUI launch or two-device network smoke test.
 
 [^devenv-start]: [Getting Started](https://devenv.sh/getting-started/)
 [^devenv-rust]: [Rust](https://devenv.sh/languages/rust/)

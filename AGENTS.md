@@ -29,6 +29,10 @@ facts** (what is known, what is decided, and why). Neither repeats the other.
 
 - The gate is `scripts/check` (OKF validation + fmt + clippy + tests). Run it before saying
   anything is done and report its output; say which steps could not run and why.
+- Run all project builds, checks, tests, and package commands inside `devenv shell -- ...`
+  (or from an already-active `devenv shell`). Do not invoke Cargo, pnpm, or `scripts/check`
+  directly for project verification outside devenv. If devenv is unavailable, report the blocker
+  and do not substitute a host toolchain.
 - On every request, before editing: search the tickets (`scripts/tk ls | grep -i <word>`,
   `scripts/board`) and name the ones that cover the work in your reply. Work no ticket covers
   gets a new ticket first (one per change, `scripts/tk create`); a request spanning several
