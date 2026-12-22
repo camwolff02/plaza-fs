@@ -1,6 +1,6 @@
 ---
 id: mus-y1zt
-status: in_progress
+status: closed
 deps: []
 links: []
 created: 2026-12-18T02:16:53Z
