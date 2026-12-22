@@ -101,6 +101,26 @@
     } catch (error) { notice = String(error); } finally { busy = false; }
   }
 
+  function syncFailureMessage(error: unknown): string {
+    const details = String(error);
+    const normalized = details.toLowerCase();
+    const connectionLost = [
+      "timed out",
+      "timeout",
+      "connection reset",
+      "connection closed",
+      "connection refused",
+      "network is unreachable",
+      "no route to host"
+    ].some((phrase) => normalized.includes(phrase));
+
+    if (connectionLost) {
+      return "Couldn't reach the paired device. It may be offline or not ready to receive. Check your network and try again. Your pairing is still saved.";
+    }
+
+    return `Sync failed. Check that both devices are online and ready to receive. Details: ${details}`;
+  }
+
   async function sync() {
     if (!selectedPeer) return;
     busy = true;
@@ -110,7 +130,7 @@
       await invoke("sync_now", { address: selectedPeer });
       await refresh("Sync completed. Review the file count and any conflict copies in your folder.");
     } catch (error) {
-      notice = `Sync failed. Check that both devices are online and ready to receive. Details: ${String(error)}`;
+      notice = syncFailureMessage(error);
     } finally {
       syncRunning = false;
       busy = false;
