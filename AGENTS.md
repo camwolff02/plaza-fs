@@ -20,6 +20,7 @@ Read this file first. It is the canonical agent guide; `CLAUDE.md` only points b
 | How to write and maintain docs (OKF v0.3) | [docs/okf-conventions.md](docs/okf-conventions.md) |
 | Ticket conventions | [docs/tickets.md](docs/tickets.md) |
 | Repeat actions as step lists | `skills/*/SKILL.md` (plain markdown; follow them by hand if your tool has no skill support) |
+| Improve this repo's agent harness or permissions | [skills/improve-harness/SKILL.md](skills/improve-harness/SKILL.md) |
 
 Split of duties: **tickets hold work** (planned, in progress, done). **Docs hold durable
 facts** (what is known, what is decided, and why). Neither repeats the other.
