@@ -27,3 +27,7 @@ A GitHub Actions macOS job runs the repository gate, UI checks, and builds a mac
 **2026-12-18T02:21:04Z**
 
 2026-12-18: GitHub Actions run 50208537669 was cancelled before any step started; rerun also cancelled. Inspect repository Actions settings, hosted macOS runner access, or billing/queue policy before treating this workflow as validated.
+
+**2026-12-22T05:38:53Z**
+
+Testing macos-15 Apple Silicon hosted runner after macos-14 was rejected as unsupported before job startup.
