@@ -1,6 +1,6 @@
 ---
 id: ppw-gfu9
-status: closed
+status: open
 deps: []
 links: []
 created: 2026-12-22T02:22:20Z
