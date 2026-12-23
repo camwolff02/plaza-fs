@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Wire schema, identifiers, signatures and framing for Plaza.
 
+// REQ-PRJ-001
 pub mod convert;
 pub mod error;
 pub mod frame;

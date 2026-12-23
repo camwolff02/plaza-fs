@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 [package]
 name = "plaza-node"
+description = "The Plaza node: Rust API, sessions, Control API, WebDAV gateway and fleet administration"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,8 +10,33 @@ repository.workspace = true
 authors.workspace = true
 
 [dependencies]
+plaza-core.workspace = true
+plaza-proto.workspace = true
+plaza-store.workspace = true
+plaza-sync.workspace = true
+plaza-net.workspace = true
+axum.workspace = true
+blake3.workspace = true
+bytes.workspace = true
+dav-server.workspace = true
+data-encoding.workspace = true
+futures-util.workspace = true
+prost.workspace = true
+rand.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
+time.workspace = true
 tokio.workspace = true
+tokio-util.workspace = true
+toml.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+http-body-util.workspace = true
+tempfile.workspace = true
+tower.workspace = true
 
 [lints]
 workspace = true

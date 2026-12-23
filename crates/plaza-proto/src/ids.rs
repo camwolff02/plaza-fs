@@ -33,7 +33,10 @@ fn encode_checked(bytes: &[u8; 32]) -> String {
         with_checks.extend_from_slice(group);
         with_checks.extend(luhn32(group));
     }
-    let groups: Vec<&str> = with_checks.chunks(7).map(|g| std::str::from_utf8(g).unwrap_or_default()).collect();
+    let groups: Vec<&str> = with_checks
+        .chunks(7)
+        .map(|g| std::str::from_utf8(g).unwrap_or_default())
+        .collect();
     groups.join("-")
 }
 
@@ -60,7 +63,9 @@ fn decode_checked(text: &str) -> Result<[u8; 32]> {
         }
         base.extend_from_slice(group);
     }
-    let raw = BASE32_NOPAD.decode(&base).map_err(|e| ProtoError::InvalidId(e.to_string()))?;
+    let raw = BASE32_NOPAD
+        .decode(&base)
+        .map_err(|e| ProtoError::InvalidId(e.to_string()))?;
     <[u8; 32]>::try_from(raw.as_slice()).map_err(|_| bad("expected 32 bytes"))
 }
 
@@ -72,7 +77,8 @@ fn decode_lower(text: &str) -> Result<[u8; 32]> {
     let raw = BASE32_NOPAD
         .decode(text.to_ascii_uppercase().as_bytes())
         .map_err(|e| ProtoError::InvalidId(e.to_string()))?;
-    <[u8; 32]>::try_from(raw.as_slice()).map_err(|_| ProtoError::InvalidId("expected 32 bytes".into()))
+    <[u8; 32]>::try_from(raw.as_slice())
+        .map_err(|_| ProtoError::InvalidId("expected 32 bytes".into()))
 }
 
 fn words(bytes: &[u8; 32]) -> Key {
@@ -86,14 +92,20 @@ fn words(bytes: &[u8; 32]) -> Key {
 
 fn unwords(key: &Key) -> [u8; 32] {
     let mut out = [0u8; 32];
-    for (dst, w) in out.as_chunks_mut::<8>().0.iter_mut().zip([key.w0, key.w1, key.w2, key.w3]) {
+    for (dst, w) in out
+        .as_chunks_mut::<8>()
+        .0
+        .iter_mut()
+        .zip([key.w0, key.w1, key.w2, key.w3])
+    {
         *dst = w.to_be_bytes();
     }
     out
 }
 
 pub(crate) fn bytes32(b: &[u8]) -> Result<[u8; 32]> {
-    <[u8; 32]>::try_from(b).map_err(|_| ProtoError::InvalidId(format!("expected 32 bytes, got {}", b.len())))
+    <[u8; 32]>::try_from(b)
+        .map_err(|_| ProtoError::InvalidId(format!("expected 32 bytes, got {}", b.len())))
 }
 
 macro_rules! id_type {
@@ -166,19 +178,27 @@ macro_rules! id_type {
 
 id_type!(
     /// A device public key, shown with Luhn check characters.
-    DeviceId, encode_checked, decode_checked
+    DeviceId,
+    encode_checked,
+    decode_checked
 );
 id_type!(
     /// A persona public key, shown with Luhn check characters.
-    PersonaId, encode_checked, decode_checked
+    PersonaId,
+    encode_checked,
+    decode_checked
 );
 id_type!(
     /// A folder identifier, the hash of its genesis envelope.
-    FolderId, encode_lower, decode_lower
+    FolderId,
+    encode_lower,
+    decode_lower
 );
 id_type!(
     /// An access-list operation identifier, the hash of its envelope.
-    OpId, encode_lower, decode_lower
+    OpId,
+    encode_lower,
+    decode_lower
 );
 
 /// The first eight bytes of a device id as a big-endian number, used in version vectors.
@@ -195,7 +215,12 @@ impl ShortId {
 impl DeviceId {
     /// The short id of this device.
     pub fn short_id(&self) -> ShortId {
-        ShortId(self.0.first_chunk::<8>().map(|c| u64::from_be_bytes(*c)).unwrap_or_default())
+        ShortId(
+            self.0
+                .first_chunk::<8>()
+                .map(|c| u64::from_be_bytes(*c))
+                .unwrap_or_default(),
+        )
     }
 }
 
@@ -207,7 +232,15 @@ impl From<DeviceId> for ShortId {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::as_conversions, clippy::arithmetic_side_effects, clippy::wildcard_enum_match_arm)]
+    #![allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::as_conversions,
+        clippy::arithmetic_side_effects,
+        clippy::wildcard_enum_match_arm
+    )]
     use super::*;
 
     fn sample() -> [u8; 32] {
@@ -232,7 +265,12 @@ mod tests {
     fn parse_tolerates_typos_and_spacing() {
         let id = PersonaId::new(sample());
         let s = id.to_string();
-        let sloppy = s.to_ascii_lowercase().replace('-', " ").replace('O', "0").replace('I', "1").replace('B', "8");
+        let sloppy = s
+            .to_ascii_lowercase()
+            .replace('-', " ")
+            .replace('O', "0")
+            .replace('I', "1")
+            .replace('B', "8");
         assert_eq!(sloppy.parse::<PersonaId>().unwrap(), id);
     }
 
@@ -243,7 +281,10 @@ mod tests {
         let i = bytes.iter().position(|&b| b != b'-').unwrap();
         bytes[i] = if bytes[i] == b'A' { b'C' } else { b'A' };
         let bad = String::from_utf8(bytes).unwrap();
-        assert!(matches!(bad.parse::<DeviceId>(), Err(ProtoError::InvalidId(_))));
+        assert!(matches!(
+            bad.parse::<DeviceId>(),
+            Err(ProtoError::InvalidId(_))
+        ));
         assert!("ABC".parse::<DeviceId>().is_err());
     }
 

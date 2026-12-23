@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Three Plaza nodes on one bridge network, for scripts/e2e-compose.
+name: plaza-e2e
+x-node: &node
+  build:
+    context: ..
+    dockerfile: deploy/Dockerfile
+  image: plaza-e2e:local
+  init: true
+services:
+  node-a:
+    <<: *node
+    environment: { PLAZA_NAME: node-a }
+    volumes: [a-state:/state, a-data:/data]
+  node-b:
+    <<: *node
+    environment: { PLAZA_NAME: node-b }
+    volumes: [b-state:/state, b-data:/data]
+  node-c:
+    <<: *node
+    environment: { PLAZA_NAME: node-c }
+    volumes: [c-state:/state, c-data:/data]
+volumes:
+  a-state: {}
+  a-data: {}
+  b-state: {}
+  b-data: {}
+  c-state: {}
+  c-data: {}

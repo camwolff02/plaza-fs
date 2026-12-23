@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-only
 # /// script
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml>=6,<7"]

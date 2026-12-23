@@ -1,14 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::as_conversions, clippy::arithmetic_side_effects)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::as_conversions,
+    clippy::arithmetic_side_effects
+)]
 //! Checks that the code reproduces `spec/vectors/*.json`. Run with `PLAZA_WRITE_VECTORS=1`
 //! to rewrite the files.
 
 use data_encoding::HEXLOWER;
 use plaza_proto::ids::{DeviceId, FolderId, PersonaId};
 use plaza_proto::keys::SecretKey;
-use plaza_proto::sign::{envelope_id, sign, Context};
-use serde_json::{json, Value};
+use plaza_proto::sign::{Context, envelope_id, sign};
+use serde_json::{Value, json};
 
+// verifies REQ-PRJ-001
 const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../spec/vectors");
 
 fn seed(n: u8) -> [u8; 32] {
@@ -93,9 +101,12 @@ fn signatures_match_vectors() {
 
 #[test]
 fn ids_vectors_parse_back() {
-    let v: Value = serde_json::from_str(&std::fs::read_to_string(format!("{DIR}/ids.json")).unwrap()).unwrap();
+    let v: Value =
+        serde_json::from_str(&std::fs::read_to_string(format!("{DIR}/ids.json")).unwrap()).unwrap();
     for c in v["cases"].as_array().unwrap() {
-        let public = HEXLOWER.decode(c["public_hex"].as_str().unwrap().as_bytes()).unwrap();
+        let public = HEXLOWER
+            .decode(c["public_hex"].as_str().unwrap().as_bytes())
+            .unwrap();
         let d: DeviceId = c["device_id"].as_str().unwrap().parse().unwrap();
         assert_eq!(d.as_bytes().as_slice(), public.as_slice());
     }

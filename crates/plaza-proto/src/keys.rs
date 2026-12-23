@@ -52,8 +52,9 @@ impl SecretKey {
 pub fn load_or_create(path: &Path) -> Result<SecretKey> {
     match fs::read(path) {
         Ok(bytes) => {
-            let seed = <[u8; 32]>::try_from(bytes.as_slice())
-                .map_err(|_| ProtoError::InvalidKey(format!("{} is not 32 bytes", path.display())))?;
+            let seed = <[u8; 32]>::try_from(bytes.as_slice()).map_err(|_| {
+                ProtoError::InvalidKey(format!("{} is not 32 bytes", path.display()))
+            })?;
             return Ok(SecretKey::from_seed(seed));
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -83,7 +84,15 @@ pub fn load_or_create(path: &Path) -> Result<SecretKey> {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::as_conversions, clippy::arithmetic_side_effects, clippy::wildcard_enum_match_arm)]
+    #![allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::as_conversions,
+        clippy::arithmetic_side_effects,
+        clippy::wildcard_enum_match_arm
+    )]
     use super::*;
 
     #[test]
@@ -113,7 +122,10 @@ mod tests {
             assert_eq!(mode & 0o777, 0o600);
         }
         fs::write(&path, b"short").unwrap();
-        assert!(matches!(load_or_create(&path), Err(ProtoError::InvalidKey(_))));
+        assert!(matches!(
+            load_or_create(&path),
+            Err(ProtoError::InvalidKey(_))
+        ));
         fs::remove_dir_all(&dir).unwrap();
     }
 }

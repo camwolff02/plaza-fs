@@ -45,6 +45,7 @@ impl Context {
     }
 }
 
+// REQ-SEC-002
 /// The bytes that are signed: the context, a zero byte, then the body.
 pub fn signing_input(ctx: Context, body: &[u8]) -> Vec<u8> {
     let c = ctx.as_str().as_bytes();
@@ -65,12 +66,17 @@ pub(crate) fn verify_raw(ctx: Context, public: &[u8; 32], body: &[u8], sig: &[u8
 /// Signs `body` under `ctx`.
 pub fn sign(ctx: Context, sk: &SecretKey, body: Vec<u8>) -> v1::Signed {
     let signature = sk.sign_bytes(&signing_input(ctx, &body)).to_vec();
-    v1::Signed { body, signer: sk.public().to_vec(), signature }
+    v1::Signed {
+        body,
+        signer: sk.public().to_vec(),
+        signature,
+    }
 }
 
 /// Verifies the envelope under `ctx` and returns the signer's public key.
 pub fn verify(ctx: Context, signed: &v1::Signed) -> Result<[u8; 32]> {
-    let signer = <[u8; 32]>::try_from(signed.signer.as_slice()).map_err(|_| ProtoError::BadSignature)?;
+    let signer =
+        <[u8; 32]>::try_from(signed.signer.as_slice()).map_err(|_| ProtoError::BadSignature)?;
     verify_raw(ctx, &signer, &signed.body, &signed.signature)?;
     Ok(signer)
 }
@@ -94,7 +100,15 @@ pub fn envelope_id(signed: &v1::Signed) -> [u8; 32] {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::as_conversions, clippy::arithmetic_side_effects, clippy::wildcard_enum_match_arm)]
+    #![allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::as_conversions,
+        clippy::arithmetic_side_effects,
+        clippy::wildcard_enum_match_arm
+    )]
     use super::*;
 
     #[test]
@@ -104,11 +118,15 @@ mod tests {
         assert_eq!(verify(Context::AclOp, &s).unwrap(), sk.public());
     }
 
+    // verifies REQ-SEC-002
     #[test]
     fn wrong_context_fails() {
         let sk = SecretKey::from_seed([1; 32]);
         let s = sign(Context::AclOp, &sk, b"hello".to_vec());
-        assert!(matches!(verify(Context::Announce, &s), Err(ProtoError::BadSignature)));
+        assert!(matches!(
+            verify(Context::Announce, &s),
+            Err(ProtoError::BadSignature)
+        ));
     }
 
     #[test]
@@ -122,20 +140,28 @@ mod tests {
                 1 => s.signer[0] ^= 1,
                 _ => s.signature[0] ^= 1,
             }
-            assert!(matches!(verify(Context::AclOp, &s), Err(ProtoError::BadSignature)), "field {field}");
+            assert!(
+                matches!(verify(Context::AclOp, &s), Err(ProtoError::BadSignature)),
+                "field {field}"
+            );
         }
     }
 
     #[test]
     fn open_decodes_message() {
         let sk = SecretKey::from_seed([2; 32]);
-        let m = v1::Close { reason: "bye".into() };
+        let m = v1::Close {
+            reason: "bye".into(),
+        };
         let s = sign_message(Context::Announce, &sk, &m);
         let (back, who): (v1::Close, _) = open(Context::Announce, &s).unwrap();
         assert_eq!(back, m);
         assert_eq!(who, sk.public());
         let garbage = sign(Context::Announce, &sk, vec![0xff, 0xff]);
-        assert!(matches!(open::<v1::Close>(Context::Announce, &garbage), Err(ProtoError::Decode(_))));
+        assert!(matches!(
+            open::<v1::Close>(Context::Announce, &garbage),
+            Err(ProtoError::Decode(_))
+        ));
     }
 
     #[test]
@@ -144,6 +170,9 @@ mod tests {
         let a = sign(Context::Release, &sk, vec![1]);
         let b = sign(Context::Release, &sk, vec![2]);
         assert_ne!(envelope_id(&a), envelope_id(&b));
-        assert_eq!(envelope_id(&a), *blake3::hash(&a.encode_to_vec()).as_bytes());
+        assert_eq!(
+            envelope_id(&a),
+            *blake3::hash(&a.encode_to_vec()).as_bytes()
+        );
     }
 }

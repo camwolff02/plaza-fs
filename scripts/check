@@ -32,7 +32,8 @@ step() {
 
 step text scripts/lint-text
 step tickets bash -c 'out=$(scripts/tk dep cycle); [ "$out" = "No dependency cycles found" ] || { echo "$out"; exit 1; }'
-step docs python3 scripts/okf_validate.py docs/research --strict
+step docs uv run --script scripts/okf_validate.py docs/research --strict
+# REQ-PRJ-003
 step trace python3 scripts/trace --check
 step fmt cargo fmt --all --check
 step clippy cargo clippy --locked --workspace --all-targets -- -D warnings

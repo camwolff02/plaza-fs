@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # The CI gate. Each job runs one tier of scripts/check, so a red job names the tier.
-# Run locally with act: scripts/ci-local (see docs/development-environment.md).
+# Lint this file locally with actionlint (in the devenv shell).
 name: CI
 
 on:
@@ -28,12 +28,18 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: astral-sh/setup-uv@v6
+      - name: Workflow lint
+        uses: docker://rhysd/actionlint:1.7.12
+        with:
+          args: -color
+      # verifies REQ-PRJ-005
       - name: Text rules
         run: scripts/lint-text
       - name: Ticket dependencies
         run: test "$(scripts/tk dep cycle)" = "No dependency cycles found"
       - name: Research bundle
         run: uv run --script scripts/okf_validate.py docs/research --strict
+      # verifies REQ-PRJ-003
       - name: Requirement trace
         run: python3 scripts/trace --check
       - name: Format
@@ -41,6 +47,8 @@ jobs:
       - name: Clippy
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
+  # REQ-PLT-001, REQ-PRJ-004
+  # verifies REQ-PLT-001
   test:
     name: Tests (${{ matrix.os }})
     strategy:
@@ -56,6 +64,7 @@ jobs:
       - name: Cluster tests (real plazad processes on loopback)
         run: cargo test --locked -p plaza-testkit -- --test-threads 2
 
+  # REQ-PRJ-002
   verus:
     name: Verus proofs
     runs-on: ubuntu-24.04
@@ -101,10 +110,11 @@ jobs:
       - name: Native build
         run: npx tauri build ${{ runner.os == 'macOS' && '--bundles app' || '--no-bundle' }}
 
+  # verifies REQ-PRJ-004
   containers:
     name: Container cluster scenarios
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Fleet and sync scenarios across containers
+      - name: Sync, sharing and restart scenarios across containers
         run: scripts/e2e-compose

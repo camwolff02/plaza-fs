@@ -6,9 +6,9 @@ use plaza_core::role::Role;
 
 use crate::convert::role_to_core;
 use crate::error::{ProtoError, Result};
-use crate::ids::{bytes32, FolderId, OpId, PersonaId};
+use crate::ids::{FolderId, OpId, PersonaId, bytes32};
 use crate::keys::SecretKey;
-use crate::sign::{self, envelope_id, Context};
+use crate::sign::{self, Context, envelope_id};
 use crate::v1;
 
 /// Issues a certificate in which `persona` vouches for `device`. `expires_at` 0 means never.
@@ -101,7 +101,9 @@ fn claim_input(grant_op: &OpId, persona: &PersonaId) -> Vec<u8> {
 /// The invite key's signature that binds `grant_op` to `persona`.
 pub fn claim_signature(invite_secret: &SecretKey, grant_op: OpId, persona: PersonaId) -> Vec<u8> {
     let input = claim_input(&grant_op, &persona);
-    invite_secret.sign_bytes(&sign::signing_input(Context::InviteClaim, &input)).to_vec()
+    invite_secret
+        .sign_bytes(&sign::signing_input(Context::InviteClaim, &input))
+        .to_vec()
 }
 
 fn decode_grant(g: &v1::Grant) -> Result<OpBody> {
@@ -144,10 +146,20 @@ pub fn decode_acl_op(
     if FolderId::from_bytes(&msg.folder)? != expected_folder {
         return Err(ProtoError::FolderMismatch);
     }
-    let parents = msg.parents.iter().map(|p| OpId::from_bytes(p)).collect::<Result<Vec<_>>>()?;
-    let body = match msg.op.as_ref().ok_or_else(|| ProtoError::Decode("missing op".into()))? {
+    let parents = msg
+        .parents
+        .iter()
+        .map(|p| OpId::from_bytes(p))
+        .collect::<Result<Vec<_>>>()?;
+    let body = match msg
+        .op
+        .as_ref()
+        .ok_or_else(|| ProtoError::Decode("missing op".into()))?
+    {
         v1::acl_op::Op::Grant(g) => decode_grant(g)?,
-        v1::acl_op::Op::Revoke(r) => OpBody::Revoke { target: OpId::from_bytes(&r.grant_op)?.to_key() },
+        v1::acl_op::Op::Revoke(r) => OpBody::Revoke {
+            target: OpId::from_bytes(&r.grant_op)?.to_key(),
+        },
         v1::acl_op::Op::Claim(c) => {
             let target = OpId::from_bytes(&c.grant_op)?;
             let persona = PersonaId::from_bytes(&c.persona)?;
@@ -158,21 +170,42 @@ pub fn decode_acl_op(
                 &claim_input(&target, &persona),
                 &c.invite_signature,
             )?;
-            OpBody::Claim { target: target.to_key(), persona: persona.to_key() }
+            OpBody::Claim {
+                target: target.to_key(),
+                persona: persona.to_key(),
+            }
         }
     };
     let id = OpId::new(envelope_id(signed));
-    Ok((id, parents, Op { id: id.to_key(), author: author.to_key(), body }))
+    Ok((
+        id,
+        parents,
+        Op {
+            id: id.to_key(),
+            author: author.to_key(),
+            body,
+        },
+    ))
 }
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::as_conversions, clippy::arithmetic_side_effects, clippy::wildcard_enum_match_arm)]
+    #![allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::as_conversions,
+        clippy::arithmetic_side_effects,
+        clippy::wildcard_enum_match_arm
+    )]
     use super::*;
 
     fn grant(subject: v1::subject::Kind, role: v1::Role) -> v1::acl_op::Op {
         v1::acl_op::Op::Grant(v1::Grant {
-            subject: Some(v1::Subject { kind: Some(subject) }),
+            subject: Some(v1::Subject {
+                kind: Some(subject),
+            }),
             role: i32::from(role),
             path_prefix: "docs".into(),
             expires_at: 55,
@@ -191,7 +224,10 @@ mod tests {
         let cert = verify_device_cert(&s, 150).unwrap();
         assert_eq!(cert.device, dev.to_vec());
         assert_eq!(cert.device_name, "laptop");
-        assert!(matches!(verify_device_cert(&s, 200), Err(ProtoError::Expired)));
+        assert!(matches!(
+            verify_device_cert(&s, 200),
+            Err(ProtoError::Expired)
+        ));
         let never = issue_device_cert(&persona, dev, "laptop", 100, 0);
         verify_device_cert(&never, i64::MAX).unwrap();
     }
@@ -206,10 +242,16 @@ mod tests {
             ..Default::default()
         };
         let forged = sign::sign_message(Context::DeviceCert, &other, &cert);
-        assert!(matches!(verify_device_cert(&forged, 0), Err(ProtoError::WrongSigner)));
+        assert!(matches!(
+            verify_device_cert(&forged, 0),
+            Err(ProtoError::WrongSigner)
+        ));
         let mut s = issue_device_cert(&persona, [5; 32], "d", 1, 0);
         s.body[3] ^= 1;
-        assert!(matches!(verify_device_cert(&s, 0), Err(ProtoError::BadSignature)));
+        assert!(matches!(
+            verify_device_cert(&s, 0),
+            Err(ProtoError::BadSignature)
+        ));
     }
 
     #[test]
@@ -224,7 +266,10 @@ mod tests {
         let (_, other) = create_folder(&owner, "Photos", 10, v1::WriteMode::Leased);
         assert_ne!(id, other);
         let forged = sign::sign_message(Context::FolderGenesis, &SecretKey::from_seed([5; 32]), &g);
-        assert!(matches!(verify_genesis(&forged), Err(ProtoError::WrongSigner)));
+        assert!(matches!(
+            verify_genesis(&forged),
+            Err(ProtoError::WrongSigner)
+        ));
     }
 
     #[test]
@@ -245,7 +290,13 @@ mod tests {
         assert_eq!(op.id, id.to_key());
         assert_eq!(op.author, PersonaId::new(owner.public()).to_key());
         match op.body {
-            OpBody::Grant { subject, invite, role, prefix, expires_at } => {
+            OpBody::Grant {
+                subject,
+                invite,
+                role,
+                prefix,
+                expires_at,
+            } => {
                 assert_eq!(subject, PersonaId::new(who).to_key());
                 assert!(!invite);
                 assert_eq!(role, Role::Editor);
@@ -259,7 +310,9 @@ mod tests {
             folder,
             &[],
             6,
-            v1::acl_op::Op::Revoke(v1::Revoke { grant_op: id.as_bytes().to_vec() }),
+            v1::acl_op::Op::Revoke(v1::Revoke {
+                grant_op: id.as_bytes().to_vec(),
+            }),
         );
         let (_, _, op) = decode_acl_op(&r, folder, &no_resolver).unwrap();
         assert!(matches!(op.body, OpBody::Revoke { target } if target == id.to_key()));
@@ -270,12 +323,27 @@ mod tests {
         let owner = SecretKey::from_seed([4; 32]);
         let (_, folder) = create_folder(&owner, "F", 1, v1::WriteMode::Open);
         let key = vec![8; 32];
-        let (s, _) = make_acl_op(&owner, folder, &[], 1, grant(v1::subject::Kind::InviteKey(key), v1::Role::Viewer));
+        let (s, _) = make_acl_op(
+            &owner,
+            folder,
+            &[],
+            1,
+            grant(v1::subject::Kind::InviteKey(key), v1::Role::Viewer),
+        );
         let (_, _, op) = decode_acl_op(&s, folder, &no_resolver).unwrap();
         assert!(matches!(op.body, OpBody::Grant { invite: true, .. }));
         for role in [v1::Role::None, v1::Role::Owner] {
-            let (s, _) = make_acl_op(&owner, folder, &[], 1, grant(v1::subject::Kind::Persona(vec![1; 32]), role));
-            assert!(matches!(decode_acl_op(&s, folder, &no_resolver), Err(ProtoError::InvalidRole)));
+            let (s, _) = make_acl_op(
+                &owner,
+                folder,
+                &[],
+                1,
+                grant(v1::subject::Kind::Persona(vec![1; 32]), role),
+            );
+            assert!(matches!(
+                decode_acl_op(&s, folder, &no_resolver),
+                Err(ProtoError::InvalidRole)
+            ));
         }
     }
 
@@ -296,11 +364,17 @@ mod tests {
         ));
         let mut t = s.clone();
         t.body[5] ^= 1;
-        assert!(matches!(decode_acl_op(&t, folder, &no_resolver), Err(ProtoError::BadSignature)));
+        assert!(matches!(
+            decode_acl_op(&t, folder, &no_resolver),
+            Err(ProtoError::BadSignature)
+        ));
         let other = SecretKey::from_seed([7; 32]);
         let msg: v1::AclOp = sign::open(Context::AclOp, &s).unwrap().0;
         let forged = sign::sign_message(Context::AclOp, &other, &msg);
-        assert!(matches!(decode_acl_op(&forged, folder, &no_resolver), Err(ProtoError::WrongSigner)));
+        assert!(matches!(
+            decode_acl_op(&forged, folder, &no_resolver),
+            Err(ProtoError::WrongSigner)
+        ));
     }
 
     #[test]
@@ -334,9 +408,18 @@ mod tests {
         let mut bad_sig = claim_signature(&invite, grant_op, persona);
         bad_sig[0] ^= 1;
         let bad = claim(bad_sig);
-        assert!(matches!(decode_acl_op(&bad, folder, &resolver), Err(ProtoError::BadSignature)));
-        assert!(matches!(decode_acl_op(&good, folder, &no_resolver), Err(ProtoError::UnknownGrant)));
+        assert!(matches!(
+            decode_acl_op(&bad, folder, &resolver),
+            Err(ProtoError::BadSignature)
+        ));
+        assert!(matches!(
+            decode_acl_op(&good, folder, &no_resolver),
+            Err(ProtoError::UnknownGrant)
+        ));
         let thief = claim(claim_signature(&invite, grant_op, PersonaId::new([1; 32])));
-        assert!(matches!(decode_acl_op(&thief, folder, &resolver), Err(ProtoError::BadSignature)));
+        assert!(matches!(
+            decode_acl_op(&thief, folder, &resolver),
+            Err(ProtoError::BadSignature)
+        ));
     }
 }

@@ -32,7 +32,15 @@ pub fn decode_invitation(text: &str) -> Result<v1::Invitation> {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::as_conversions, clippy::arithmetic_side_effects, clippy::wildcard_enum_match_arm)]
+    #![allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::as_conversions,
+        clippy::arithmetic_side_effects,
+        clippy::wildcard_enum_match_arm
+    )]
     use super::*;
 
     fn sample() -> v1::Invitation {

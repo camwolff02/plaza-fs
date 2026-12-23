@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- REQ-UI-001 -->
 <script lang="ts">
   import { onMount } from 'svelte';
   import ActivityView from './lib/components/ActivityView.svelte';

@@ -87,6 +87,8 @@ REQ-SHR-008.
    - its addresses;
    - a random 32-byte `link_secret`;
    - an expiry of at most 10 minutes.
+   Its text form is `plaza-link:` followed by the unpadded base64url (RFC 4648 section 5)
+   encoding of the `LinkCode` message.
 2. The new device dials the existing device with ALPN `plaza/link/1`, opens a stream,
    and sends a `LinkRequest` holding the secret and its device key.
 3. The existing device MUST check the following, and otherwise answer `ok = false`:

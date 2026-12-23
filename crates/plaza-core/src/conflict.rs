@@ -66,6 +66,7 @@ pub fn wins(a: ConflictKey, b: ConflictKey) -> (r: bool)
     a.content_tag > b.content_tag
 }
 
+// verifies REQ-PRJ-002
 /// Exactly one of two distinct keys wins, so all peers agree on the winner.
 pub proof fn wins_is_asymmetric_and_total(a: ConflictKey, b: ConflictKey)
     requires spec_rank_tuple(a) != spec_rank_tuple(b),

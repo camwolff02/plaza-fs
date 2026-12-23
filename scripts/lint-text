@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-only
+# REQ-PRJ-005
 """Repository text rules: SPDX headers on sources and no em dashes anywhere tracked."""
 
 import pathlib

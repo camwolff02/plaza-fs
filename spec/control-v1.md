@@ -40,7 +40,7 @@ The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
 // FolderSummary
 { "id": "...", "label": "Photos", "path": "/home/ada/Photos",
   "kind": "send_receive" | "send_only" | "receive_only" | "on_demand",
-  "write_mode": "open" | "leased", "role": "owner" | "manager" | "editor" | "viewer",
+  "write_mode": "open" | "leased", "role": "owner" | "manager" | "editor" | "viewer" | "none",
   "state": "idle" | "scanning" | "syncing" | "paused" | "error",
   "local_files": 10, "global_files": 12, "global_bytes": 4096,
   "need_files": 2, "need_bytes": 1024, "conflicts": 0,
@@ -96,12 +96,13 @@ All are required unless marked optional.
 | `GET /v1/folders/{id}/versions?path=<file>` | - | `[{"id", "saved_at", "size"}]` |
 | `POST /v1/folders/{id}/versions/restore` | `{"path", "id"}` | `204` |
 | `GET /v1/devices` | - | `[DeviceSummary]` |
+| `POST /v1/devices` | `{"id", "name"?, "addresses"?}` | `DeviceSummary`. Adds or updates a known device and its address hints (`ip:port` or `relay:<url>`), so the node can dial it without discovery. |
 | `POST /v1/devices/link-code` | - | `{"code", "expires_at"}`: a code to enter on a new device |
 | `POST /v1/devices/link` | `{"code"}` | System: this device joins the persona that issued the code |
 | `GET /v1/events?since=<seq>&timeout=<s>` | - | `[Event]` with `seq > since`; waits up to `timeout` seconds (max 60) when none |
 | `GET /v1/telemetry` | - | `{"counters": {"<name>": n}, "recent_errors": [Event], "events": [Event]}` |
 | `POST /v1/shutdown` | - | `202`, then the node stops |
-| `/dav/{id}/...` | WebDAV | Optional. A WebDAV (RFC 4918) view of the folder supporting at least `OPTIONS`, `PROPFIND` depth 0 and 1, `GET`, `HEAD`, `PUT`, `DELETE`, `MKCOL`, `MOVE`. |
+| `/dav/{id}/...` | WebDAV | Optional. A WebDAV (RFC 4918) view of the folder supporting at least `OPTIONS`, `PROPFIND` depth 0 and 1, `GET`, `HEAD`, `PUT`, `DELETE`, `MKCOL`, `MOVE`. It SHOULD support `LOCK` and `UNLOCK` (DAV class 2), because some clients mount a server without them read-only. A viewer gets `403` for every method that writes or locks. |
 
 ## 4. Security considerations
 

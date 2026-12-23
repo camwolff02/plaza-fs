@@ -21,6 +21,7 @@ describe('ShareSheet', () => {
     expect(screen.getByRole('radio', { name: 'Can manage' })).not.toBeChecked();
   });
 
+  // verifies REQ-UI-001
   it('shares the whole folder at the chosen role and shows the invitation', async () => {
     const user = userEvent.setup();
     const { share } = setup();

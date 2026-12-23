@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
 # Kanban view over tk. Columns: Backlog (open), In progress, Review (in_progress + `review` tag),
 # Done. `tk blocked` lists open work whose dependencies are unresolved.
 set -euo pipefail

@@ -52,7 +52,9 @@ where
     if u64::try_from(got).ok() != Some(u64::from(len)) {
         return Err(std::io::Error::from(std::io::ErrorKind::UnexpectedEof).into());
     }
-    M::decode(body.as_slice()).map(Some).map_err(|e| ProtoError::Decode(e.to_string()))
+    M::decode(body.as_slice())
+        .map(Some)
+        .map_err(|e| ProtoError::Decode(e.to_string()))
 }
 
 /// Writes one PXP frame.
@@ -67,18 +69,30 @@ pub async fn read_frame<R: AsyncRead + Unpin>(r: &mut R) -> Result<Option<v1::Fr
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::as_conversions, clippy::arithmetic_side_effects, clippy::wildcard_enum_match_arm)]
+    #![allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::as_conversions,
+        clippy::arithmetic_side_effects,
+        clippy::wildcard_enum_match_arm
+    )]
     use super::*;
 
     fn ping() -> v1::Frame {
-        v1::Frame { message: Some(v1::frame::Message::Ping(v1::Ping {})) }
+        v1::Frame {
+            message: Some(v1::frame::Message::Ping(v1::Ping {})),
+        }
     }
 
     #[tokio::test]
     async fn round_trip_and_eof() {
         let mut buf = Vec::new();
         write_frame(&mut buf, &ping()).await.unwrap();
-        let close = v1::Frame { message: Some(v1::frame::Message::Close(v1::Close { reason: "x".into() })) };
+        let close = v1::Frame {
+            message: Some(v1::frame::Message::Close(v1::Close { reason: "x".into() })),
+        };
         write_frame(&mut buf, &close).await.unwrap();
         let mut r = buf.as_slice();
         assert_eq!(read_frame(&mut r).await.unwrap(), Some(ping()));
@@ -90,15 +104,23 @@ mod tests {
     async fn over_limit_rejected() {
         let len = (MAX_FRAME_LEN + 1).to_be_bytes();
         let mut r = len.as_slice();
-        assert!(matches!(read_frame(&mut r).await, Err(ProtoError::FrameTooLarge(_))));
+        assert!(matches!(
+            read_frame(&mut r).await,
+            Err(ProtoError::FrameTooLarge(_))
+        ));
     }
 
     #[tokio::test]
     async fn truncated_rejected() {
         let mut buf = Vec::new();
-        write_frame(&mut buf, &v1::Frame {
-            message: Some(v1::frame::Message::Close(v1::Close { reason: "abcdef".into() })),
-        })
+        write_frame(
+            &mut buf,
+            &v1::Frame {
+                message: Some(v1::frame::Message::Close(v1::Close {
+                    reason: "abcdef".into(),
+                })),
+            },
+        )
         .await
         .unwrap();
         buf.pop();
@@ -114,6 +136,9 @@ mod tests {
         let m = v1::FleetRequest { id: 4, op: None };
         write_msg(&mut buf, &m).await.unwrap();
         let mut r = buf.as_slice();
-        assert_eq!(read_msg::<_, v1::FleetRequest>(&mut r).await.unwrap(), Some(m));
+        assert_eq!(
+            read_msg::<_, v1::FleetRequest>(&mut r).await.unwrap(),
+            Some(m)
+        );
     }
 }

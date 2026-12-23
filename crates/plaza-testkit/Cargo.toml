@@ -9,6 +9,17 @@ repository.workspace = true
 authors.workspace = true
 
 [dependencies]
+plaza-core.workspace = true
+plaza-net.workspace = true
+plaza-node.workspace = true
+plaza-proto.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+data-encoding.workspace = true
+reqwest.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true
