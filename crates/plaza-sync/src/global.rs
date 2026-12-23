@@ -31,38 +31,51 @@ pub(crate) fn lease_state(l: &v1::Lease) -> LeaseState {
 }
 
 pub(crate) fn global(e: &Inner, name: &str) -> Result<Option<v1::FileInfo>> {
-    Ok(winner(e.leased(), &e.store.entries(e.folder(), name)?))
+    Ok(winner(lease_ctx(e), &e.store.entries(e.folder(), name)?))
+}
+
+pub(crate) fn lease_ctx(e: &Inner) -> Option<u64> {
+    e.leased().then_some(e.short)
 }
 
 // REQ-SYN-001, REQ-SYN-005, REQ-SYN-009
-pub(crate) fn winner(leased: bool, entries: &[(DeviceId, v1::FileInfo)]) -> Option<v1::FileInfo> {
-    let known = entries
-        .iter()
-        .find(|(d, _)| *d == LOCAL_DEVICE)
-        .and_then(|(_, f)| f.lease.as_ref())
-        .map_or(0, |l| l.epoch);
-    let candidates: Vec<(&v1::FileInfo, Vector)> = entries
+pub(crate) fn winner(
+    leased: Option<u64>,
+    entries: &[(DeviceId, v1::FileInfo)],
+) -> Option<v1::FileInfo> {
+    let me = leased.unwrap_or(0);
+    let mut candidates: Vec<(u64, &v1::FileInfo, Vector)> = entries
         .iter()
         .filter(|(_, f)| !f.invalid)
-        .filter(|(d, f)| {
-            !(leased && *d != LOCAL_DEVICE && f.lease.as_ref().map_or(0, |l| l.epoch) < known)
+        .filter_map(|(d, f)| {
+            let by = if *d == LOCAL_DEVICE {
+                me
+            } else {
+                d.short_id().value()
+            };
+            core_vector(f).map(|v| (by, f, v))
         })
-        .filter_map(|(_, f)| core_vector(f).map(|v| (f, v)))
         .collect();
-    let mut best: Option<&(&v1::FileInfo, Vector)> = None;
+    let lease = leased.and_then(|_| merged_lease(candidates.iter().map(|c| c.1)));
+    if let Some(l) = &lease {
+        let at = |f: &v1::FileInfo| f.lease.as_ref().map(lease_state) == Some(lease_state(l));
+        let by_holder = candidates.iter().any(|c| at(c.1) && c.0 == l.holder);
+        candidates.retain(|c| at(c.1) && (!by_holder || c.0 == l.holder));
+    }
+    let mut best: Option<&(u64, &v1::FileInfo, Vector)> = None;
     for c in &candidates {
         if candidates
             .iter()
-            .any(|o| o.1.compare(&c.1) == Ordering::Greater)
+            .any(|o| o.2.compare(&c.2) == Ordering::Greater)
         {
             continue;
         }
         best = Some(match best {
             None => c,
-            Some(b) => match c.1.compare(&b.1) {
+            Some(b) => match c.2.compare(&b.2) {
                 Ordering::Equal => b,
                 Ordering::Greater | Ordering::Lesser | Ordering::Concurrent => {
-                    if wins(conflict_key(c.0), conflict_key(b.0)) {
+                    if wins(conflict_key(c.1), conflict_key(b.1)) {
                         c
                     } else {
                         b
@@ -71,9 +84,9 @@ pub(crate) fn winner(leased: bool, entries: &[(DeviceId, v1::FileInfo)]) -> Opti
             },
         });
     }
-    let mut out = best?.0.clone();
-    if leased {
-        out.lease = merged_lease(candidates.iter().map(|(f, _)| *f));
+    let mut out = best?.1.clone();
+    if leased.is_some() {
+        out.lease = lease;
     }
     Some(out)
 }
@@ -106,7 +119,7 @@ pub(crate) fn need(e: &Inner, ignore: &Ignore) -> Result<Vec<v1::FileInfo>> {
             continue;
         }
         let entries = e.store.entries(e.folder(), &name)?;
-        let Some(g) = winner(e.leased(), &entries) else {
+        let Some(g) = winner(lease_ctx(e), &entries) else {
             continue;
         };
         if e.rec.kind == FolderKind::OnDemand
@@ -180,7 +193,7 @@ mod tests {
         // verifies REQ-SYN-001
         let old = entry(&[(1, 1)], 50, None);
         let new = entry(&[(1, 1), (2, 1)], 10, None);
-        let w = winner(false, &[(LOCAL_DEVICE, old), (A, new.clone())]).unwrap();
+        let w = winner(None, &[(LOCAL_DEVICE, old), (A, new.clone())]).unwrap();
         assert_eq!(w, new);
     }
 
@@ -189,8 +202,8 @@ mod tests {
         // verifies REQ-SYN-005
         let a = entry(&[(1, 2)], 100, None);
         let b = entry(&[(2, 2)], 200, None);
-        let w1 = winner(false, &[(LOCAL_DEVICE, a.clone()), (A, b.clone())]).unwrap();
-        let w2 = winner(false, &[(LOCAL_DEVICE, b.clone()), (B, a)]).unwrap();
+        let w1 = winner(None, &[(LOCAL_DEVICE, a.clone()), (A, b.clone())]).unwrap();
+        let w2 = winner(None, &[(LOCAL_DEVICE, b.clone()), (B, a)]).unwrap();
         assert_eq!(w1.modified_s, 200, "newer modification time wins");
         assert_eq!(w1, w2);
     }
@@ -202,7 +215,7 @@ mod tests {
         local.invalid = true;
         let remote = entry(&[(1, 1)], 10, None);
         assert_eq!(
-            winner(false, &[(LOCAL_DEVICE, local), (A, remote.clone())]).unwrap(),
+            winner(None, &[(LOCAL_DEVICE, local), (A, remote.clone())]).unwrap(),
             remote
         );
     }
@@ -212,11 +225,35 @@ mod tests {
         // verifies REQ-SYN-009
         let local = entry(&[(1, 1)], 10, Some((7, 3)));
         let stale = entry(&[(1, 1), (2, 9)], 99, Some((2, 2)));
-        let w = winner(true, &[(LOCAL_DEVICE, local.clone()), (A, stale)]).unwrap();
+        let w = winner(Some(7), &[(LOCAL_DEVICE, local.clone()), (A, stale)]).unwrap();
         assert_eq!(w.version, local.version);
         let same = entry(&[(1, 1)], 10, Some((9, 4)));
-        let w = winner(true, &[(LOCAL_DEVICE, local), (A, same)]).unwrap();
+        let w = winner(Some(7), &[(LOCAL_DEVICE, local), (A, same)]).unwrap();
         assert_eq!(w.lease.map(|l| (l.holder, l.epoch)), Some((9, 4)));
+    }
+
+    #[test]
+    fn leased_winner_is_the_holders_record_on_every_device() {
+        // verifies REQ-SYN-009
+        const C: DeviceId = DeviceId::new([3; 32]);
+        const N: DeviceId = DeviceId::new([4; 32]);
+        let (b, c) = (B.short_id().value(), C.short_id().value());
+        let theirs = entry(&[(b, 3)], 10, Some((b, 2)));
+        let ours = entry(&[(c, 5)], 999, Some((c, 1)));
+        let on_c = winner(
+            Some(c),
+            &[(LOCAL_DEVICE, ours.clone()), (B, theirs.clone())],
+        )
+        .unwrap();
+        let on_b = winner(Some(b), &[(LOCAL_DEVICE, theirs.clone()), (C, ours)]).unwrap();
+        assert_eq!(on_c.version, theirs.version, "the older epoch loses");
+        assert_eq!(on_c, on_b);
+        let forged = entry(&[(b, 3), (N.short_id().value(), 9)], 10, Some((b, 2)));
+        let w = winner(Some(c), &[(B, theirs.clone()), (N, forged)]).unwrap();
+        assert_eq!(
+            w.version, theirs.version,
+            "a non-holder at the holder's epoch loses"
+        );
     }
 
     #[test]

@@ -126,6 +126,7 @@ pub fn adopt_persona(
         .map(|p| p.display_name)
         .ok_or_else(|| NodeError::BadRequest("profile does not verify".into()))?;
     let key_path = state_dir.join(PERSONA_KEY_FILE);
+    back_up(&key_path)?;
     write_atomic(&key_path, &seed, Some(0o600))
         .map_err(NodeError::io(format!("write {}", key_path.display())))?;
     save_signed(&state_dir.join(CERT_FILE), &cert_env)?;
@@ -164,6 +165,25 @@ pub fn verify_peer_cert(
 pub fn profile_name(encoded: &[u8], persona: PersonaId) -> Option<String> {
     let signed = v1::Signed::decode(encoded).ok()?;
     verified_profile(&signed, persona).map(|p| p.display_name)
+}
+
+fn back_up(path: &Path) -> Result<()> {
+    let old = match fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(NodeError::io(format!("read {}", path.display()))(e)),
+    };
+    let stamp = unix_now();
+    let free = (0u32..1000)
+        .map(|n| {
+            let mut name = path.as_os_str().to_owned();
+            name.push(format!(".{stamp}-{n}.bak"));
+            PathBuf::from(name)
+        })
+        .find(|p| !p.exists())
+        .ok_or_else(|| NodeError::Conflict("no free backup name for the persona key".into()))?;
+    write_atomic(&free, &old, Some(0o600))
+        .map_err(NodeError::io(format!("write {}", free.display())))
 }
 
 fn ensure_cert(
@@ -229,6 +249,32 @@ mod tests {
         let cert = verify_peer_cert(&renamed.certificate, device, unix_now()).unwrap();
         assert_eq!(cert.device_name, "desk");
         assert_eq!(profile_name(&a.profile, a.id).as_deref(), Some("laptop"));
+    }
+
+    // verifies REQ-SHR-008
+    #[test]
+    fn adopting_a_persona_keeps_a_backup_of_the_old_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let device = DeviceId::new(load_device_key(dir.path()).unwrap().public());
+        let old = load_persona(dir.path(), device, "laptop").unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let theirs = load_persona(other.path(), device, "laptop").unwrap();
+        let adopted = adopt_persona(
+            dir.path(),
+            device,
+            &theirs.secret.seed(),
+            &theirs.certificate,
+            &theirs.profile,
+        )
+        .unwrap();
+        assert_eq!(adopted.id, theirs.id);
+        let backups: Vec<Vec<u8>> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|x| x == "bak"))
+            .map(|p| fs::read(p).unwrap())
+            .collect();
+        assert_eq!(backups, vec![old.secret.seed().to_vec()]);
     }
 
     #[test]

@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Access filtering of index entries exchanged with a peer.
 
-use plaza_core::path::is_normalized;
 use plaza_proto::ids::PersonaId;
 use plaza_proto::v1;
 
 use crate::acl::AclView;
-use crate::fsutil::is_reserved;
+use crate::fsutil::is_valid_name;
+use crate::puller::validate_blocks;
 
 /// Keeps the entries `peer` may read at unix time `now`.
 // REQ-SHR-005, REQ-SHR-006
@@ -25,8 +25,9 @@ pub fn filter_outgoing(
 /// Keeps the entries `peer` may write at unix time `now`, tombstones included.
 ///
 /// Returns the accepted entries and how many were dropped. Names that are not normalized
-/// folder paths or that name the state directory are dropped.
-// REQ-SHR-005, REQ-SYN-011
+/// NFC folder paths or that name the state directory are dropped, and so are live files
+/// whose blocks do not add up to their size or do not hash to their `blocks_hash`.
+// REQ-SHR-005, REQ-SYN-011, REQ-SYN-002
 pub fn filter_incoming(
     view: &AclView,
     peer: PersonaId,
@@ -36,7 +37,10 @@ pub fn filter_incoming(
     let total = files.len();
     let accepted: Vec<v1::FileInfo> = files
         .into_iter()
-        .filter(|f| !f.name.is_empty() && is_normalized(f.name.as_bytes()) && !is_reserved(&f.name))
+        .filter(|f| is_valid_name(&f.name))
+        .filter(|f| {
+            f.deleted || f.kind != i32::from(v1::FileKind::File) || validate_blocks(f).is_ok()
+        })
         .filter(|f| view.role_of(peer, &f.name, now).can_write())
         .collect();
     let rejected = total.saturating_sub(accepted.len());
@@ -139,6 +143,50 @@ mod tests {
         let (r, _) = revoke(&owner, log.view(), v_id);
         log.add_ops(vec![r.encode_to_vec()]).unwrap();
         assert!(filter_outgoing(log.view(), viewer, files, 0).is_empty());
+    }
+
+    #[test]
+    fn records_with_a_wrong_blocks_hash_or_non_nfc_name_are_dropped() {
+        // verifies REQ-SYN-002, REQ-SYN-011
+        let owner = SecretKey::from_seed([1; 32]);
+        let store = Store::open_temporary().unwrap();
+        let (genesis, folder) = create_folder(&owner, "F", 1, v1::WriteMode::Open);
+        store
+            .put_folder(&FolderRecord {
+                id: folder,
+                label: "F".into(),
+                path: "/nonexistent".into(),
+                kind: FolderKind::SendReceive,
+                write_mode: WriteMode::Open,
+                genesis: genesis.encode_to_vec(),
+                local_index_id: 1,
+                versions_keep: 0,
+                paused: false,
+            })
+            .unwrap();
+        let log = AclLog::load(&store, folder).unwrap();
+        let blocks = vec![v1::BlockInfo {
+            hash: blake3::hash(b"0123456789").as_bytes().to_vec(),
+            size: 10,
+        }];
+        let file = |name: &str, blocks_hash: Vec<u8>| v1::FileInfo {
+            name: name.into(),
+            size: 10,
+            block_size: plaza_core::blocks::MIN_BLOCK_SIZE,
+            blocks: blocks.clone(),
+            blocks_hash,
+            ..Default::default()
+        };
+        let good = crate::fsutil::blocks_hash(&blocks);
+        let files = vec![
+            file("good.txt", good.clone()),
+            file("stale.txt", blake3::hash(b"other").as_bytes().to_vec()),
+            file("cafe\u{301}.txt", good),
+        ];
+        let owner_id = PersonaId::new(owner.public());
+        let (ok, rejected) = filter_incoming(log.view(), owner_id, files, 0);
+        assert_eq!(names(&ok), vec!["good.txt"]);
+        assert_eq!(rejected, 2);
     }
 
     #[test]

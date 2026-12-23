@@ -113,7 +113,7 @@ impl std::fmt::Debug for TestNode {
 pub struct Shared {
     /// The folder id.
     pub folder: FolderId,
-    /// The grant op of the invitation, for revocation.
+    /// The grant op of the invitation. A claim uses it up, so revoke the member's claim op instead.
     pub grant: plaza_proto::ids::OpId,
 }
 

@@ -11,6 +11,8 @@ use plaza_core::blocks::block_size_for;
 use plaza_core::conflict::ConflictKey;
 use plaza_core::path::is_normalized;
 use plaza_proto::v1;
+use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::is_nfc;
 
 use crate::error::{Result, SyncError, io};
 
@@ -19,6 +21,7 @@ pub(crate) const IGNORE_FILE: &str = ".plazaignore";
 pub(crate) const CONFLICT_MARK: &str = ".plaza-conflict-";
 const NANOS: u32 = 1_000_000_000;
 const WRITE_BITS: u32 = 0o222;
+const MAX_CONFLICT_COPIES: u32 = 1000;
 
 pub(crate) struct Observed {
     pub kind: v1::FileKind,
@@ -36,8 +39,16 @@ pub(crate) struct Hashed {
     pub blocks_hash: Vec<u8>,
 }
 
+// REQ-SYN-011
 pub(crate) fn is_reserved(name: &str) -> bool {
-    name == STATE_DIR || name == IGNORE_FILE || name.starts_with(".plaza/")
+    let folded = |s: &str| s.nfc().collect::<String>().to_lowercase();
+    let first = folded(name.split('/').next().unwrap_or(name));
+    first == STATE_DIR || (first == IGNORE_FILE && !name.contains('/'))
+}
+
+// REQ-SYN-011
+pub(crate) fn is_valid_name(name: &str) -> bool {
+    !name.is_empty() && is_normalized(name.as_bytes()) && is_nfc(name) && !is_reserved(name)
 }
 
 pub(crate) fn to_path(root: &Path, name: &str) -> PathBuf {
@@ -48,7 +59,7 @@ pub(crate) fn to_path(root: &Path, name: &str) -> PathBuf {
 
 // REQ-SYN-011
 pub(crate) fn safe_target(root: &Path, name: &str) -> Result<PathBuf> {
-    if name.is_empty() || !is_normalized(name.as_bytes()) || is_reserved(name) {
+    if !is_valid_name(name) {
         return Err(SyncError::UnsafePath(name.to_string()));
     }
     let mut dir = root.to_path_buf();
@@ -294,7 +305,7 @@ pub(crate) fn short_text(short: u64) -> String {
 }
 
 // REQ-SYN-005
-pub(crate) fn conflict_name(name: &str, modified_s: i64, modified_by: u64) -> String {
+pub(crate) fn conflict_name(name: &str, modified_s: i64, modified_by: u64, n: u32) -> String {
     let (dir, file) = match name.rsplit_once('/') {
         Some((d, f)) => (Some(d), f),
         None => (None, name),
@@ -303,8 +314,13 @@ pub(crate) fn conflict_name(name: &str, modified_s: i64, modified_by: u64) -> St
         Some(i) if i > 0 => (file.get(..i).unwrap_or(file), file.get(i..).unwrap_or("")),
         _ => (file, ""),
     };
+    let counter = if n > 1 {
+        format!("-{n}")
+    } else {
+        String::new()
+    };
     let base = format!(
-        "{stem}{CONFLICT_MARK}{}-{}{ext}",
+        "{stem}{CONFLICT_MARK}{}-{}{counter}{ext}",
         stamp(modified_s),
         short_text(modified_by)
     );
@@ -312,6 +328,28 @@ pub(crate) fn conflict_name(name: &str, modified_s: i64, modified_by: u64) -> St
         Some(d) => format!("{d}/{base}"),
         None => base,
     }
+}
+
+// REQ-SYN-005
+pub(crate) fn move_to_conflict_copy(
+    root: &Path,
+    from: &Path,
+    name: &str,
+    modified_s: i64,
+    modified_by: u64,
+) -> Result<String> {
+    for n in 1..=MAX_CONFLICT_COPIES {
+        let copy = conflict_name(name, modified_s, modified_by, n);
+        let path = safe_target(root, &copy)?;
+        if exists(&path)?.is_none() {
+            fs::rename(from, &path).map_err(io(from))?;
+            return Ok(copy);
+        }
+    }
+    Err(SyncError::InvalidEntry {
+        name: name.to_string(),
+        why: "no free conflict copy name",
+    })
 }
 
 pub(crate) fn tmp_path(root: &Path) -> Result<PathBuf> {
@@ -373,21 +411,66 @@ mod tests {
         let at = 1_767_225_600 + 3661;
         let dev = 0u64;
         assert_eq!(
-            conflict_name("a/b.txt", at, dev),
+            conflict_name("a/b.txt", at, dev, 1),
             "a/b.plaza-conflict-20260101-010101-AAAAAAA.txt"
         );
         assert_eq!(
-            conflict_name("Makefile", at, dev),
+            conflict_name("Makefile", at, dev, 1),
             "Makefile.plaza-conflict-20260101-010101-AAAAAAA"
         );
         assert_eq!(
-            conflict_name(".bashrc", at, dev),
+            conflict_name(".bashrc", at, dev, 1),
             ".bashrc.plaza-conflict-20260101-010101-AAAAAAA"
         );
         assert_eq!(
-            conflict_name("x.tar.gz", at, dev),
+            conflict_name("x.tar.gz", at, dev, 1),
             "x.tar.plaza-conflict-20260101-010101-AAAAAAA.gz"
         );
+    }
+
+    #[test]
+    fn conflict_copies_never_overwrite_each_other() {
+        // verifies REQ-SYN-005
+        let root = tempfile::tempdir().unwrap();
+        let at = 1_767_225_600;
+        let mut names = Vec::new();
+        for body in ["first", "second"] {
+            let from = root.path().join("f.txt");
+            fs::write(&from, body).unwrap();
+            names.push(move_to_conflict_copy(root.path(), &from, "f.txt", at, 0).unwrap());
+        }
+        assert_eq!(
+            names,
+            [
+                "f.plaza-conflict-20260101-000000-AAAAAAA.txt",
+                "f.plaza-conflict-20260101-000000-AAAAAAA-2.txt"
+            ]
+        );
+        assert_eq!(fs::read(root.path().join(&names[0])).unwrap(), b"first");
+        assert_eq!(fs::read(root.path().join(&names[1])).unwrap(), b"second");
+    }
+
+    #[test]
+    fn reserved_names_match_in_any_case_and_normal_form() {
+        // verifies REQ-SYN-011
+        for name in [
+            ".plaza",
+            ".PLAZA/versions/x",
+            ".Plaza/tmp/y",
+            ".PlazaIgnore",
+        ] {
+            assert!(is_reserved(name), "{name:?} not reserved");
+        }
+        for name in ["a/.plaza", "a/.plazaignore", ".plazax"] {
+            assert!(!is_reserved(name), "{name:?} reserved");
+        }
+    }
+
+    #[test]
+    fn names_must_be_nfc() {
+        // verifies REQ-SYN-011
+        assert!(is_valid_name("caf\u{e9}.txt"));
+        assert!(!is_valid_name("cafe\u{301}.txt"));
     }
 
     #[test]

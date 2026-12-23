@@ -53,12 +53,18 @@ owner; a node SHOULD offer a setting that redacts paths.
 ## 4. Updates
 
 An `UpdateOffer` carries an encoded `Signed(ReleaseManifest)` (context
-`plaza/release/v1`) and the binary. The node MUST reject the offer, recording
-`result: "rejected"` and the reason, unless all of these hold:
+`plaza/release/v1`) and an empty `binary`. A binary can be larger than one 32 MiB frame,
+so the operator sends it after the offer as `FleetRequest`s with the offer's `id` and an
+`UpdateChunk` each. Every chunk fits in one frame; the reference sends 4 MiB chunks. The
+last chunk has `last` set, and an empty binary is one empty chunk with `last` set. The
+node answers the offer once, after the last chunk. It hashes and writes the chunks as
+they arrive, and it reads and drops the remaining chunks of an offer it rejects. The
+node MUST reject the offer, recording `result: "rejected"` and the reason, unless all of
+these hold:
 
 1. the signature verifies and the signer is one of `release_keys`;
 2. `target` equals the node's own target triple;
-3. `binary_size` and the BLAKE3 hash of `binary` match the manifest;
+3. `binary_size` and the BLAKE3 hash of the received binary match the manifest;
 4. `release_number` is greater than the node's installed release number (anti-rollback);
 5. `binary_size` is at most 256 MiB.
 

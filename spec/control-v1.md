@@ -98,7 +98,7 @@ All are required unless marked optional.
 | `GET /v1/devices` | - | `[DeviceSummary]` |
 | `POST /v1/devices` | `{"id", "name"?, "addresses"?}` | `DeviceSummary`. Adds or updates a known device and its address hints (`ip:port` or `relay:<url>`), so the node can dial it without discovery. |
 | `POST /v1/devices/link-code` | - | `{"code", "expires_at"}`: a code to enter on a new device |
-| `POST /v1/devices/link` | `{"code"}` | System: this device joins the persona that issued the code |
+| `POST /v1/devices/link` | `{"code", "force"?}` | System: this device joins the persona that issued the code. `409` when this device's persona owns or is a member of a folder, unless `force` is `true`. The old persona key is kept as `persona.key.<time>-<n>.bak` in the state directory. |
 | `GET /v1/events?since=<seq>&timeout=<s>` | - | `[Event]` with `seq > since`; waits up to `timeout` seconds (max 60) when none |
 | `GET /v1/telemetry` | - | `{"counters": {"<name>": n}, "recent_errors": [Event], "events": [Event]}` |
 | `POST /v1/shutdown` | - | `202`, then the node stops |

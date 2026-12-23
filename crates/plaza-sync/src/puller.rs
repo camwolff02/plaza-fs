@@ -4,7 +4,7 @@
 use std::fs::{self, File};
 use std::future::Future;
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use plaza_core::blocks::{block_offset, is_valid_block_size};
 use plaza_core::conflict::wins;
@@ -14,11 +14,11 @@ use plaza_proto::ids::FolderId;
 use plaza_proto::v1;
 use plaza_store::LOCAL_DEVICE;
 
-use crate::engine::Inner;
+use crate::engine::{FolderEngine, Inner};
 use crate::error::{Result, SourceError, SyncError, io};
 use crate::fsutil::{
-    conflict_key, conflict_name, disk_matches, ensure_parent, exists, join_time, now_u64,
-    read_range, safe_target, set_mode, tmp_path,
+    blocks_hash, conflict_key, disk_matches, ensure_parent, exists, join_time,
+    move_to_conflict_copy, now_u64, read_range, safe_target, set_mode, tmp_path,
 };
 use crate::global::{core_vector, need};
 use crate::ignore::Ignore;
@@ -68,17 +68,40 @@ pub struct FileError {
     pub error: SyncError,
 }
 
-pub(crate) async fn pull<S: BlockSource>(e: &Inner, source: &S) -> Result<PullReport> {
+// REQ-PRF-001
+pub(crate) async fn pull<S: BlockSource>(eng: &FolderEngine, source: &S) -> Result<PullReport> {
+    let (mut report, files, dels) = eng.blocking(plan_and_apply_dirs).await?;
+    for g in files {
+        let r = pull_file(eng, source, &g, &mut report).await;
+        note(&mut report, &g, r);
+    }
+    with_report(eng, &mut report, move |e, report| {
+        for g in dels {
+            let r = apply_delete(e, &g, report);
+            note(report, &g, r);
+        }
+        Ok(())
+    })
+    .await?;
+    Ok(report)
+}
+
+type Planned = (PullReport, Vec<v1::FileInfo>, Vec<v1::FileInfo>);
+
+fn plan_and_apply_dirs(e: &Inner) -> Result<Planned> {
     let ignore = Ignore::load(e.root())?;
     let mut report = PullReport::default();
-    let (mut dirs, mut items, mut dels) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut dirs, mut links, mut files, mut dels) =
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for g in need(e, &ignore)? {
         if g.deleted {
             dels.push(g);
         } else if g.kind == i32::from(v1::FileKind::Directory) {
             dirs.push(g);
+        } else if g.kind == i32::from(v1::FileKind::Symlink) {
+            links.push(g);
         } else {
-            items.push(g);
+            files.push(g);
         }
     }
     dels.sort_by(|a, b| b.name.cmp(&a.name));
@@ -86,19 +109,27 @@ pub(crate) async fn pull<S: BlockSource>(e: &Inner, source: &S) -> Result<PullRe
         let r = apply_dir(e, &g, &mut report);
         note(&mut report, &g, r);
     }
-    for g in items {
-        let r = if g.kind == i32::from(v1::FileKind::Symlink) {
-            apply_symlink(e, &g, &mut report)
-        } else {
-            pull_file(e, source, &g, &mut report).await
-        };
+    for g in links {
+        let r = apply_symlink(e, &g, &mut report);
         note(&mut report, &g, r);
     }
-    for g in dels {
-        let r = apply_delete(e, &g, &mut report);
-        note(&mut report, &g, r);
-    }
-    Ok(report)
+    Ok((report, files, dels))
+}
+
+async fn with_report<T, F>(eng: &FolderEngine, report: &mut PullReport, f: F) -> Result<T>
+where
+    T: Send + 'static,
+    F: FnOnce(&Inner, &mut PullReport) -> Result<T> + Send + 'static,
+{
+    let mut r = std::mem::take(report);
+    let (out, r) = eng
+        .blocking(move |e| {
+            let out = f(e, &mut r);
+            Ok((out, r))
+        })
+        .await?;
+    *report = r;
+    out
 }
 
 fn note(report: &mut PullReport, g: &v1::FileInfo, r: Result<()>) {
@@ -111,12 +142,37 @@ fn note(report: &mut PullReport, g: &v1::FileInfo, r: Result<()>) {
     }
 }
 
+type Target = (PathBuf, Option<v1::FileInfo>, PathBuf);
+
 async fn pull_file<S: BlockSource>(
-    e: &Inner,
+    eng: &FolderEngine,
     source: &S,
     g: &v1::FileInfo,
     report: &mut PullReport,
 ) -> Result<()> {
+    let g2 = g.clone();
+    let Some((target, local, tmp)) =
+        with_report(eng, report, move |e, report| start_file(e, &g2, report)).await?
+    else {
+        return Ok(());
+    };
+    let placed = match assemble(eng, source, g, &tmp, report).await {
+        Ok(()) => {
+            let (g2, tmp2) = (g.clone(), tmp.clone());
+            with_report(eng, report, move |e, report| {
+                place(e, &g2, &target, &tmp2, local.as_ref(), report)
+            })
+            .await
+        }
+        Err(err) => Err(err),
+    };
+    if placed.is_err() {
+        discard_later(eng, tmp).await;
+    }
+    placed
+}
+
+fn start_file(e: &Inner, g: &v1::FileInfo, report: &mut PullReport) -> Result<Option<Target>> {
     validate_blocks(g)?;
     let target = safe_target(e.root(), &g.name)?;
     let local = e.local_file(&g.name)?;
@@ -130,60 +186,74 @@ async fn pull_file<S: BlockSource>(
         set_mode(&target, e.mode_for(g))?;
         e.record(g.clone())?;
         report.files = report.files.saturating_add(1);
-        return Ok(());
+        return Ok(None);
     }
-    let tmp = tmp_path(e.root())?;
-    let placed = match assemble(e, source, g, &tmp, report).await {
-        Ok(()) => place(e, g, &target, &tmp, local.as_ref(), report),
-        Err(err) => Err(err),
-    };
-    if placed.is_err() {
-        discard(&tmp);
-    }
-    placed
+    Ok(Some((target, local, tmp_path(e.root())?)))
 }
 
 // REQ-SYN-002, REQ-PRF-001
 pub(crate) async fn assemble<S: BlockSource>(
-    e: &Inner,
+    eng: &FolderEngine,
     source: &S,
     g: &v1::FileInfo,
     tmp: &Path,
     report: &mut PullReport,
 ) -> Result<()> {
-    let mut file = File::create(tmp).map_err(io(tmp))?;
-    for (i, b) in g.blocks.iter().enumerate() {
-        let hash = block_hash(g, b)?;
-        let index = u64::try_from(i).map_err(|_| SyncError::Overflow("block index"))?;
-        let offset =
-            block_offset(index, g.block_size).ok_or(SyncError::Overflow("block offset"))?;
-        let data = match local_block(e, &hash)? {
-            Some(d) => {
-                report.reused_blocks = report.reused_blocks.saturating_add(1);
-                d
-            }
-            None => {
-                let d = source
-                    .fetch(e.folder(), &g.name, offset, b.size, hash)
-                    .await?;
-                report.fetched_blocks = report.fetched_blocks.saturating_add(1);
-                d
-            }
-        };
-        if u32::try_from(data.len()).ok() != Some(b.size) || blake3::hash(&data).as_bytes() != &hash
-        {
-            return Err(SyncError::HashMismatch {
-                name: g.name.clone(),
-                index: i,
-            });
-        }
-        file.write_all(&data).map_err(io(tmp))?;
+    let path = tmp.to_path_buf();
+    let mut file = eng
+        .blocking(move |_| File::create(&path).map_err(io(&path)))
+        .await?;
+    for i in 0..g.blocks.len() {
+        let data = block(eng, source, g, i, report).await?;
+        let path = tmp.to_path_buf();
+        file = eng
+            .blocking(move |_| {
+                let mut file = file;
+                file.write_all(&data).map_err(io(&path))?;
+                Ok(file)
+            })
+            .await?;
     }
-    file.sync_all().map_err(io(tmp))?;
-    file.set_modified(join_time(g.modified_s, g.modified_ns))
-        .map_err(io(tmp))?;
-    drop(file);
-    set_mode(tmp, e.mode_for(g))
+    let path = tmp.to_path_buf();
+    let at = join_time(g.modified_s, g.modified_ns);
+    let mode = eng.inner().mode_for(g);
+    eng.blocking(move |_| {
+        file.sync_all().map_err(io(&path))?;
+        file.set_modified(at).map_err(io(&path))?;
+        drop(file);
+        set_mode(&path, mode)
+    })
+    .await
+}
+
+// REQ-SYN-002
+pub(crate) async fn block<S: BlockSource>(
+    eng: &FolderEngine,
+    source: &S,
+    g: &v1::FileInfo,
+    i: usize,
+    report: &mut PullReport,
+) -> Result<Vec<u8>> {
+    let b = g.blocks.get(i).ok_or(SyncError::Overflow("block index"))?;
+    let hash = block_hash(g, b)?;
+    if let Some(d) = eng.blocking(move |e| local_block(e, &hash)).await? {
+        report.reused_blocks = report.reused_blocks.saturating_add(1);
+        return Ok(d);
+    }
+    let index = u64::try_from(i).map_err(|_| SyncError::Overflow("block index"))?;
+    let offset = block_offset(index, g.block_size).ok_or(SyncError::Overflow("block offset"))?;
+    let data = source
+        .fetch(eng.inner().folder(), &g.name, offset, b.size, hash)
+        .await?;
+    report.fetched_blocks = report.fetched_blocks.saturating_add(1);
+    let (size, name) = (b.size, g.name.clone());
+    eng.blocking(move |_| {
+        if u32::try_from(data.len()).ok() != Some(size) || blake3::hash(&data).as_bytes() != &hash {
+            return Err(SyncError::HashMismatch { name, index: i });
+        }
+        Ok(data)
+    })
+    .await
 }
 
 pub(crate) fn local_block(e: &Inner, hash: &[u8; 32]) -> Result<Option<Vec<u8>>> {
@@ -242,12 +312,8 @@ fn place(
         && lv.compare(&gv) == Ordering::Concurrent
     {
         report.conflicts = report.conflicts.saturating_add(1);
-        if wins(conflict_key(l), conflict_key(g)) {
-            let copy = safe_target(
-                e.root(),
-                &conflict_name(&g.name, g.modified_s, g.modified_by),
-            )?;
-            fs::rename(tmp, &copy).map_err(io(tmp))?;
+        if !e.leased() && wins(conflict_key(l), conflict_key(g)) {
+            move_to_conflict_copy(e.root(), tmp, &g.name, g.modified_s, g.modified_by)?;
             let mut keep = l.clone();
             let merged = lv
                 .merge(&gv)
@@ -257,11 +323,7 @@ fn place(
             keep.modified_by = e.short;
             return e.record(keep);
         }
-        let copy = safe_target(
-            e.root(),
-            &conflict_name(&l.name, l.modified_s, l.modified_by),
-        )?;
-        fs::rename(target, &copy).map_err(io(target))?;
+        move_to_conflict_copy(e.root(), target, &l.name, l.modified_s, l.modified_by)?;
         conflicted = true;
     }
     if !conflicted && exists(target)?.is_some() {
@@ -351,11 +413,15 @@ fn apply_delete(e: &Inner, g: &v1::FileInfo, report: &mut PullReport) -> Result<
     Ok(())
 }
 
+// REQ-SYN-002
 pub(crate) fn validate_blocks(g: &v1::FileInfo) -> Result<()> {
     let bad = |why| SyncError::InvalidEntry {
         name: g.name.clone(),
         why,
     };
+    if g.blocks_hash != blocks_hash(&g.blocks) {
+        return Err(bad("blocks_hash does not match the blocks"));
+    }
     if g.blocks.is_empty() {
         return if g.size == 0 {
             Ok(())
@@ -396,6 +462,18 @@ fn same_content(l: &v1::FileInfo, g: &v1::FileInfo) -> bool {
         && l.size == g.size
         && !g.blocks_hash.is_empty()
         && l.blocks_hash == g.blocks_hash
+}
+
+pub(crate) async fn discard_later(eng: &FolderEngine, tmp: PathBuf) {
+    let r = eng
+        .blocking(move |_| {
+            discard(&tmp);
+            Ok(())
+        })
+        .await;
+    if let Err(error) = r {
+        tracing::debug!(error = %error, "temporary file not removed");
+    }
 }
 
 pub(crate) fn discard(tmp: &Path) {

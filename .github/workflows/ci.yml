@@ -61,7 +61,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.100.1
       - name: Unit and property tests
         run: cargo test --locked --workspace --exclude plaza-testkit
-      - name: Cluster tests (real plazad processes on loopback)
+      - name: Cluster tests (several nodes on loopback in one process)
         run: cargo test --locked -p plaza-testkit -- --test-threads 2
 
   # REQ-PRJ-002
@@ -74,10 +74,12 @@ jobs:
       - name: Fetch the pinned Verus release
         run: scripts/setup
       - name: Verify plaza-core
+        shell: bash
         run: |
+          set -euo pipefail
           . .tools/env.sh
           cargo verus verify -p plaza-core 2>&1 | tee verus.log
-          grep -E 'verification results:: [0-9]+ verified, 0 errors' verus.log | tail -1
+          grep -E 'verification results:: [0-9]+ verified, 0 errors' verus.log
 
   desktop:
     name: Desktop app (${{ matrix.os }})

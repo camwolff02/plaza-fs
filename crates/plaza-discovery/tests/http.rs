@@ -80,7 +80,7 @@ async fn bad_signature_and_wrong_device_are_rejected_over_http() {
     let mut tampered = sign::sign_message(Context::Announce, &victim, &announcement(&victim));
     let last = tampered.body.len() - 1;
     tampered.body[last] ^= 1;
-    assert_eq!(post(&url, &tampered).await, StatusCode::BAD_REQUEST);
+    assert_eq!(post(&url, &tampered).await, StatusCode::FORBIDDEN);
     let forged = sign::sign_message(Context::Announce, &attacker, &announcement(&victim));
     assert_eq!(post(&url, &forged).await, StatusCode::FORBIDDEN);
     let id = DeviceId::new(victim.public());

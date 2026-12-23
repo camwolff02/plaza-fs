@@ -128,6 +128,27 @@ impl NodeError {
         }
     }
 
+    /// The text for a reader who already sees [`NodeError::code`], without that code again.
+    pub fn message(&self) -> String {
+        match self {
+            Self::BadRequest(m)
+            | Self::Forbidden(m)
+            | Self::NotFound(m)
+            | Self::Conflict(m)
+            | Self::Unavailable(m) => m.clone(),
+            Self::NotRunning
+            | Self::Config(_)
+            | Self::Store(_)
+            | Self::Sync(_)
+            | Self::Net(_)
+            | Self::Proto(_)
+            | Self::Update(_)
+            | Self::Io { .. }
+            | Self::Join(_)
+            | Self::Json(_) => self.to_string(),
+        }
+    }
+
     pub(crate) fn io(what: impl Into<String>) -> impl FnOnce(std::io::Error) -> Self {
         let what = what.into();
         move |source| Self::Io { what, source }
@@ -176,5 +197,12 @@ mod tests {
         assert_eq!(missing.code(), ErrorCode::NotFound);
         let held = NodeError::Sync(SyncError::LeaseNotHeld("a".into()));
         assert_eq!(held.code().status(), 409);
+    }
+
+    #[test]
+    fn message_does_not_repeat_the_code() {
+        let e = NodeError::Forbidden("no write access".into());
+        assert_eq!(e.message(), "no write access");
+        assert_eq!(NodeError::NotRunning.message(), "node is not running");
     }
 }

@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::io::SeekFrom;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -287,7 +288,8 @@ impl PlazaFs {
         let engine = rt.engine();
         let root = rt.record().path;
         blocking(move || {
-            std::fs::create_dir(root.join(&name)).map_err(NodeError::io("create directory"))?;
+            let target = no_symlink_parent(&root, &name)?;
+            std::fs::create_dir(target).map_err(NodeError::io("create directory"))?;
             Ok(engine.scan_path(&name)?)
         })
         .await
@@ -300,7 +302,9 @@ impl PlazaFs {
         if self.meta(&from).await?.dir {
             return Err(FsError::NotImplemented);
         }
+        self.node.writable(self.folder, &from).map_err(fs_error)?;
         self.node.writable(self.folder, &to).map_err(fs_error)?;
+        let existed = self.meta(&to).await.is_ok();
         let (data, _) = self
             .node
             .read(self.folder, &from, 0, None)
@@ -310,7 +314,13 @@ impl PlazaFs {
             .write(self.folder, &to, data)
             .await
             .map_err(fs_error)?;
-        self.node.delete(self.folder, &from).await.map_err(fs_error)
+        let Err(e) = self.node.delete(self.folder, &from).await else {
+            return Ok(());
+        };
+        if !existed && let Err(undo) = self.node.delete(self.folder, &to).await {
+            tracing::warn!(error = %undo, "cannot remove the copy of a failed move");
+        }
+        Err(fs_error(e))
     }
 }
 
@@ -432,6 +442,25 @@ pub(crate) async fn serve(node: Node, locks: &DavLocks, id: FolderId, req: Reque
     handler.handle(req).await.map(Body::new)
 }
 
+// pxp-v1 section 5.1
+fn no_symlink_parent(root: &Path, name: &str) -> Result<PathBuf, NodeError> {
+    let mut path = root.to_path_buf();
+    for part in name.split('/') {
+        path.push(part);
+        match std::fs::symlink_metadata(&path) {
+            Ok(m) if m.file_type().is_symlink() => {
+                return Err(NodeError::Forbidden(format!(
+                    "{name:?} goes through a symlink"
+                )));
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => break,
+            Err(e) => return Err(NodeError::io(format!("inspect {}", path.display()))(e)),
+        }
+    }
+    Ok(root.join(name))
+}
+
 fn percent_decode(text: &str) -> String {
     let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -484,5 +513,83 @@ fn fs_error(e: NodeError) -> FsError {
         | ErrorCode::Unauthorized
         | ErrorCode::Conflict => FsError::Forbidden,
         ErrorCode::Unavailable | ErrorCode::Internal => FsError::GeneralFailure,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use plaza_core::role::Role;
+    use plaza_store::{FolderKind, WriteMode};
+
+    use super::*;
+    use crate::config::NodeConfig;
+
+    async fn owner_folder(dir: &Path) -> (Node, FolderId, PathBuf) {
+        let node = Node::open(&dir.join("owner"), NodeConfig::default_for("a")).unwrap();
+        let root = dir.join("docs");
+        let f = node
+            .create_folder("Docs", &root, FolderKind::SendReceive, WriteMode::Open)
+            .await
+            .unwrap();
+        (node, f.id.parse().unwrap(), root.canonicalize().unwrap())
+    }
+
+    // verifies REQ-SYN-011
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn mkcol_through_a_symlinked_parent_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let (node, id, root) = owner_folder(dir.path()).await;
+        let outside = dir.path().join("outside");
+        std::fs::create_dir(&outside).unwrap();
+        std::os::unix::fs::symlink(&outside, root.join("link")).unwrap();
+        let fs = PlazaFs { node, folder: id };
+        assert!(matches!(
+            fs.mkdir("link/new".into()).await,
+            Err(FsError::Forbidden)
+        ));
+        assert!(!outside.join("new").exists(), "created outside the root");
+        fs.mkdir("plain".into()).await.unwrap();
+        assert!(root.join("plain").is_dir());
+    }
+
+    // verifies REQ-SHR-005
+    #[tokio::test]
+    async fn move_from_a_read_only_path_leaves_no_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let (owner, id, _) = owner_folder(dir.path()).await;
+        owner.write(id, "a.txt", b"x".to_vec()).await.unwrap();
+        let invite = owner.share(id, Role::Editor, "sub", 0, None).await.unwrap();
+        let guest = Node::open(&dir.path().join("guest"), NodeConfig::default_for("b")).unwrap();
+        let guest_root = dir.path().join("guest-docs");
+        guest
+            .join(
+                &invite.invitation.unwrap(),
+                &guest_root,
+                FolderKind::SendReceive,
+            )
+            .await
+            .unwrap();
+        owner
+            .share(id, Role::Viewer, "", 0, Some(guest.persona_id()))
+            .await
+            .unwrap();
+        let ops = owner.runtime(id).unwrap().view().ops_not_in(&[]);
+        let rt = guest.runtime(id).unwrap();
+        lock(&rt.acl).add_ops(ops).unwrap();
+        std::fs::write(guest_root.join("a.txt"), b"x").unwrap();
+        rt.engine().scan().await.unwrap();
+        let fs = PlazaFs {
+            node: guest,
+            folder: id,
+        };
+        assert!(matches!(
+            fs.rename_file("a.txt".into(), "sub/a.txt".into()).await,
+            Err(FsError::Forbidden)
+        ));
+        assert!(
+            !guest_root.join("sub/a.txt").exists(),
+            "the copy was left behind"
+        );
     }
 }

@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! The `Node`: one Plaza installation with its store, network, folders and sessions.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
 use plaza_net::{DEFAULT_DISCOVERY_PORT, Net, NetConfig, RelayChoice};
-use plaza_proto::ids::{DeviceId, FolderId, PersonaId};
+use plaza_proto::ids::{DeviceId, FolderId, OpId, PersonaId};
 use plaza_proto::keys::SecretKey;
 use plaza_store::{DeviceRecord, Store};
 use tokio::sync::{broadcast, watch};
@@ -72,6 +72,7 @@ pub(crate) struct NodeInner {
     pub(crate) net: OnceLock<Net>,
     pub(crate) folders: Mutex<BTreeMap<FolderId, Arc<FolderRt>>>,
     pub(crate) peers: Mutex<HashMap<DeviceId, Arc<Peer>>>,
+    pub(crate) sent_grants: Mutex<HashMap<(FolderId, DeviceId), BTreeSet<OpId>>>,
     pub(crate) persona_names: Mutex<HashMap<PersonaId, String>>,
     pub(crate) links: Mutex<Vec<IssuedLink>>,
     pub(crate) signals: broadcast::Sender<Signal>,
@@ -131,6 +132,7 @@ impl Node {
                 net: OnceLock::new(),
                 folders: Mutex::new(BTreeMap::new()),
                 peers: Mutex::new(HashMap::new()),
+                sent_grants: Mutex::new(HashMap::new()),
                 persona_names: Mutex::new(HashMap::new()),
                 links: Mutex::new(Vec::new()),
                 signals,

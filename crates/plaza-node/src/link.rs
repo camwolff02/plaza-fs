@@ -13,6 +13,7 @@ use prost::Message;
 
 use crate::api::{LinkCodeInfo, System};
 use crate::error::{NodeError, Result};
+use crate::folders::has_any_role;
 use crate::identity::adopt_persona;
 use crate::node::{Node, lock, now};
 
@@ -64,13 +65,26 @@ impl Node {
 
     /// Joins the persona that issued `code`, replacing this device's persona.
     ///
-    /// Fails when the code is malformed or expired, the issuing device cannot be reached,
-    /// or it refuses the request.
+    /// The old persona key is kept as a backup file. Unless `force` is set, linking is
+    /// refused while this device's persona owns or is a member of a folder, because that
+    /// folder would lose its owner or member here. Fails when the code is malformed or
+    /// expired, the issuing device cannot be reached, or it refuses the request.
     // REQ-SHR-008
-    pub async fn link(&self, code: &str) -> Result<System> {
+    pub async fn link(&self, code: &str, force: bool) -> Result<System> {
         let code = decode_code(code)?;
         if code.expires_at <= now() {
             return Err(NodeError::Conflict("the link code has expired".into()));
+        }
+        let me = self.persona_id();
+        if !force
+            && self
+                .runtimes()
+                .iter()
+                .any(|rt| has_any_role(&rt.view(), me, now()))
+        {
+            return Err(NodeError::Conflict(
+                "this device's persona has folders; linking would replace it (use force)".into(),
+            ));
         }
         let device = DeviceId::from_bytes(&code.device)?;
         let net = self.require_net()?;
@@ -221,6 +235,39 @@ mod tests {
         assert!(first.ok);
         assert_eq!(first.persona_secret, node.persona().secret.seed().to_vec());
         assert!(!answer(&node, &req, newcomer).ok);
+    }
+
+    // verifies REQ-SHR-008
+    #[tokio::test]
+    async fn linking_is_refused_while_the_persona_has_folders() {
+        let dir = tempfile::tempdir().unwrap();
+        let node = Node::open(&dir.path().join("s"), NodeConfig::default_for("a")).unwrap();
+        node.create_folder(
+            "Docs",
+            &dir.path().join("docs"),
+            plaza_store::FolderKind::SendReceive,
+            plaza_store::WriteMode::Open,
+        )
+        .await
+        .unwrap();
+        let code = v1::LinkCode {
+            device: vec![1; 32],
+            address_hints: vec![],
+            link_secret: vec![2; 32],
+            expires_at: now() + 60,
+        };
+        let text = format!(
+            "{LINK_PREFIX}{}",
+            BASE64URL_NOPAD.encode(&code.encode_to_vec())
+        );
+        assert!(matches!(
+            node.link(&text, false).await,
+            Err(NodeError::Conflict(_))
+        ));
+        assert!(matches!(
+            node.link(&text, true).await,
+            Err(NodeError::NotRunning)
+        ));
     }
 
     #[test]

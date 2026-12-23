@@ -73,7 +73,7 @@ impl From<NodeError> for ApiError {
     fn from(e: NodeError) -> Self {
         Self {
             code: e.code(),
-            message: e.to_string(),
+            message: e.message(),
         }
     }
 }
@@ -153,6 +153,8 @@ struct RestoreBody {
 #[derive(Deserialize)]
 struct LinkBody {
     code: String,
+    #[serde(default)]
+    force: bool,
 }
 
 #[derive(Deserialize)]
@@ -600,7 +602,7 @@ async fn link_code(State(c): State<Ctl>) -> ApiResult {
 
 async fn link(State(c): State<Ctl>, b: Bytes) -> ApiResult {
     let l: LinkBody = body(&b)?;
-    json_ok(&c.node.link(&l.code).await?)
+    json_ok(&c.node.link(&l.code, l.force).await?)
 }
 
 async fn events(State(c): State<Ctl>, q: QueryResult<EventsQuery>) -> ApiResult {

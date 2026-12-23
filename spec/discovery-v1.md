@@ -57,7 +57,11 @@ A global discovery server is an HTTP service. A deployment SHOULD put it behind 
 | `GET /healthz` | none | `200` |
 
 The server MUST verify every announcement. It MUST reject a timestamp more than 600
-seconds in the future. It MUST keep an announcement no longer than 3600 seconds.
+seconds in the future. It MUST keep an announcement no longer than 3600 seconds. A full
+server MAY drop the announcement it stored first to make room for a new device. A server
+SHOULD limit announcements per client address and answer `429` past the limit; the
+reference allows 20 a minute per IPv4 address or IPv6 /64, serves at most 1024
+connections at once, and gives a client 10 seconds to send a request head.
 
 Devices that use servers announce every 30 minutes, and again when their addresses
 change. No server is configured by default (REQ-FLT-004).

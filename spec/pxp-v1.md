@@ -80,7 +80,12 @@ sequenceDiagram
 ### 4.1 Access-control exchange
 
 When a peer's ACL heads for a folder differ from its own, a device sends `AclWant` with
-its heads. The receiver answers `AclSync` with the ops the sender may lack. Ops are
+its heads. The receiver answers `AclSync` with the ops the sender may lack. A device
+sends `AclSync` ops, its heads and `DeviceHint`s for a folder only to a peer whose
+persona holds a role in it (REQ-SHR-005), and answers an `AclWant` from any other peer
+with nothing. When such a peer lists the folder in its `ClusterConfig`, the device sends
+it an `AclWant` with no heads, so that a new member can answer with its invitation
+claim. Ops are
 verified and folded as in [identity-v1](identity-v1.md); an op that fails
 verification is dropped. A device MUST bring its ACL view up to date with the heads it
 was sent before it trusts a role that depends on the missing ops.
@@ -169,7 +174,10 @@ When a device applies a global entry that is concurrent with its own local recor
 its own record loses, it MUST keep its local content as a **conflict copy** named
 `<stem>.plaza-conflict-<YYYYMMDD>-<HHMMSS>-<id>.<ext>`. Here `<id>` is the first 7
 characters of the losing device's id. If the name has no extension, the `.<ext>` part
-is left out. The conflict copy is an ordinary new file and syncs normally.
+is left out. A conflict copy MUST NOT overwrite an existing file: when that name is
+taken, the device appends `-<n>` after `<id>`, before the extension, with the smallest
+`n` from 2 to 1000 that gives a free name. The conflict copy is an ordinary new file
+and syncs normally.
 
 ## 7. Index exchange
 
@@ -189,6 +197,8 @@ numbering. If a device ever loses its index, it MUST pick a new `index_id`.
   sequence order. `prev_sequence` names the last sequence sent before.
 - A sender MUST filter its records to names the peer's persona can read
   (REQ-SHR-005). Because of this, sequence numbers that a peer receives can have gaps.
+  When the peer persona's grants in the folder change, the sender sends `Index` again,
+  so that records filtered out before reach the peer.
 - A receiver MUST drop records under names the peer's persona cannot write, and SHOULD
   count them (REQ-SHR-005).
 - A device MAY relay other devices' indexes. It does so only for indexes the peer
@@ -266,7 +276,9 @@ The kind is local to each device and is announced in `ClusterConfig` for informa
 
 A receiver MAY close a session that sends more than 1,000,000 records for one folder,
 more than 4096 requests in flight, or names longer than 4096 bytes. It SHOULD report
-the reason in a `Close`.
+the reason in a `Close`. A receiver MAY answer fewer requests at once than a peer has in
+flight, and hold the rest until earlier answers are sent; the reference answers at most
+64 requests, or 64 MiB of requested data, at once per session.
 
 ## 13. Security considerations
 

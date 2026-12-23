@@ -156,6 +156,27 @@ pub fn verify_offer(
     own_target: &str,
     installed_release: u64,
 ) -> Result<v1::ReleaseManifest, UpdateError> {
+    let manifest = verify_manifest(
+        signed_manifest_bytes,
+        release_keys,
+        own_target,
+        installed_release,
+    )?;
+    let actual = u64::try_from(binary.len()).unwrap_or(u64::MAX);
+    check_binary(&manifest, actual, blake3::hash(binary).as_bytes())?;
+    Ok(manifest)
+}
+
+/// Checks the rules of fleet-v1 section 4 that need only the manifest: signature, release
+/// key, target, size limit and release number.
+///
+/// Fails with one distinct `UpdateError` per rule. REQ-FLT-002
+pub fn verify_manifest(
+    signed_manifest_bytes: &[u8],
+    release_keys: &[[u8; 32]],
+    own_target: &str,
+    installed_release: u64,
+) -> Result<v1::ReleaseManifest, UpdateError> {
     // REQ-FLT-002
     let signed = v1::Signed::decode(signed_manifest_bytes)
         .map_err(|e| UpdateError::BadManifest(e.to_string()))?;
@@ -181,16 +202,6 @@ pub fn verify_offer(
             size: manifest.binary_size,
         });
     }
-    let actual = u64::try_from(binary.len()).unwrap_or(u64::MAX);
-    if actual != manifest.binary_size {
-        return Err(UpdateError::SizeMismatch {
-            manifest: manifest.binary_size,
-            actual,
-        });
-    }
-    if blake3::hash(binary).as_bytes().as_slice() != manifest.binary_hash.as_slice() {
-        return Err(UpdateError::HashMismatch);
-    }
     if manifest.release_number <= installed_release {
         return Err(UpdateError::NotNewer {
             offered: manifest.release_number,
@@ -198,6 +209,23 @@ pub fn verify_offer(
         });
     }
     Ok(manifest)
+}
+
+fn check_binary(
+    manifest: &v1::ReleaseManifest,
+    size: u64,
+    hash: &[u8; 32],
+) -> Result<(), UpdateError> {
+    if size != manifest.binary_size {
+        return Err(UpdateError::SizeMismatch {
+            manifest: manifest.binary_size,
+            actual: size,
+        });
+    }
+    if hash.as_slice() != manifest.binary_hash.as_slice() {
+        return Err(UpdateError::HashMismatch);
+    }
+    Ok(())
 }
 
 /// Signs a release manifest for `binary` and returns the encoded `Signed`. Release tooling only.
@@ -257,14 +285,111 @@ pub fn stage(
     fs::create_dir_all(&dir).map_err(io_err(&dir))?;
     let bin = dir.join(BINARY_NAME);
     write_atomic(&bin, binary, Some(0o755)).map_err(io_err(&bin))?;
+    write_pending(state_dir, manifest, signed_bytes)?;
+    Ok(bin)
+}
+
+fn write_pending(
+    state_dir: &Path,
+    manifest: &v1::ReleaseManifest,
+    signed_bytes: &[u8],
+) -> Result<(), UpdateError> {
+    let dir = release_dir(state_dir, &manifest.release_number.to_string());
     let mf = dir.join(MANIFEST_FILE);
     write_atomic(&mf, signed_bytes, None).map_err(io_err(&mf))?;
     let pending = PendingUpdate {
         release_number: manifest.release_number,
         manifest_b64: BASE64.encode(signed_bytes),
     };
-    write_json(&bin_dir(state_dir).join(PENDING_FILE), &pending)?;
-    Ok(bin)
+    write_json(&bin_dir(state_dir).join(PENDING_FILE), &pending)
+}
+
+/// A binary being received in chunks for a verified manifest, hashed as it is written.
+///
+/// Nothing is staged until [`Staging::finish`] has checked the size and the hash.
+// REQ-FLT-002
+#[derive(Debug)]
+pub struct Staging {
+    state_dir: PathBuf,
+    manifest: v1::ReleaseManifest,
+    signed: Vec<u8>,
+    part: PathBuf,
+    file: fs::File,
+    hasher: blake3::Hasher,
+    size: u64,
+}
+
+impl Staging {
+    /// Opens `<state>/bin/<n>/plazad.part` for a manifest that [`verify_manifest`] accepted.
+    ///
+    /// Fails when the file cannot be created.
+    pub fn create(
+        state_dir: &Path,
+        manifest: v1::ReleaseManifest,
+        signed_bytes: &[u8],
+    ) -> Result<Self, UpdateError> {
+        let dir = release_dir(state_dir, &manifest.release_number.to_string());
+        fs::create_dir_all(&dir).map_err(io_err(&dir))?;
+        let part = dir.join(format!("{BINARY_NAME}.part"));
+        let mut opts = fs::OpenOptions::new();
+        opts.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o755);
+        let file = opts.open(&part).map_err(io_err(&part))?;
+        Ok(Self {
+            state_dir: state_dir.to_owned(),
+            manifest,
+            signed: signed_bytes.to_vec(),
+            part,
+            file,
+            hasher: blake3::Hasher::new(),
+            size: 0,
+        })
+    }
+
+    /// The release number of the manifest.
+    pub fn release_number(&self) -> u64 {
+        self.manifest.release_number
+    }
+
+    /// Appends `chunk`.
+    ///
+    /// Fails when the binary grows past the manifest's size or the write fails.
+    pub fn write(&mut self, chunk: &[u8]) -> Result<(), UpdateError> {
+        use std::io::Write as _;
+        let len = u64::try_from(chunk.len()).unwrap_or(u64::MAX);
+        let size = self.size.saturating_add(len);
+        if size > self.manifest.binary_size {
+            return Err(UpdateError::SizeMismatch {
+                manifest: self.manifest.binary_size,
+                actual: size,
+            });
+        }
+        self.file.write_all(chunk).map_err(io_err(&self.part))?;
+        self.hasher.update(chunk);
+        self.size = size;
+        Ok(())
+    }
+
+    /// Checks size and hash, then places the binary and writes the pending file.
+    ///
+    /// Returns the path of the staged binary. Fails, and stages nothing, when the size or
+    /// hash differs from the manifest or a file operation fails.
+    pub fn finish(self) -> Result<PathBuf, UpdateError> {
+        check_binary(&self.manifest, self.size, self.hasher.finalize().as_bytes())?;
+        self.file.sync_all().map_err(io_err(&self.part))?;
+        let bin = self.part.with_file_name(BINARY_NAME);
+        fs::rename(&self.part, &bin).map_err(io_err(&bin))?;
+        write_pending(&self.state_dir, &self.manifest, &self.signed)?;
+        Ok(bin)
+    }
+}
+
+impl Drop for Staging {
+    fn drop(&mut self) {
+        // Absent after a successful finish; otherwise an unfinished part is worthless.
+        let _ = fs::remove_file(&self.part);
+    }
 }
 
 /// Reads `<state>/bin/pending`, if any.
@@ -398,6 +523,39 @@ mod tests {
 
     fn signed(n: u64, target: &str, binary: &[u8]) -> Vec<u8> {
         sign_release(&key(), "0.1.0", n, target, binary, "notes", 1_700_000_000)
+    }
+
+    // verifies REQ-FLT-002
+    #[test]
+    fn chunked_binary_is_hashed_as_it_arrives_and_staged_only_when_it_matches() {
+        let dir = tempfile::tempdir().unwrap();
+        let bytes = signed(4, TARGET, BINARY);
+        let m = verify_manifest(&bytes, &[key().public()], TARGET, 0).unwrap();
+        let mut tampered = BINARY.to_vec();
+        tampered[0] ^= 1;
+        let mut bad = Staging::create(dir.path(), m.clone(), &bytes).unwrap();
+        for chunk in tampered.chunks(5) {
+            bad.write(chunk).unwrap();
+        }
+        assert!(matches!(bad.finish(), Err(UpdateError::HashMismatch)));
+        assert!(read_pending(dir.path()).unwrap().is_none());
+        assert!(!dir.path().join("bin/4/plazad.part").exists());
+
+        let mut long = Staging::create(dir.path(), m.clone(), &bytes).unwrap();
+        long.write(BINARY).unwrap();
+        assert!(matches!(
+            long.write(b"x"),
+            Err(UpdateError::SizeMismatch { .. })
+        ));
+        drop(long);
+
+        let mut good = Staging::create(dir.path(), m, &bytes).unwrap();
+        for chunk in BINARY.chunks(5) {
+            good.write(chunk).unwrap();
+        }
+        let bin = good.finish().unwrap();
+        assert_eq!(fs::read(&bin).unwrap(), BINARY);
+        assert_eq!(read_pending(dir.path()).unwrap().unwrap().release_number, 4);
     }
 
     // verifies REQ-FLT-002

@@ -3,15 +3,21 @@
 
 use std::net::SocketAddr;
 
-use iroh::{Endpoint, EndpointAddr, EndpointId, RelayUrl};
+use iroh::{Endpoint, EndpointAddr, EndpointId, RelayMap, RelayUrl};
 use plaza_proto::ids::DeviceId;
 
 use crate::error::{NetError, Result};
 
 const RELAY_PREFIX: &str = "relay:";
 
-/// Builds the dial address for `device` from `hints`; unusable hints are skipped.
-pub(crate) fn endpoint_addr(device: DeviceId, hints: &[String]) -> Result<EndpointAddr> {
+/// Builds the dial address for `device` from `hints`; unusable hints and relays outside
+/// `relays` are skipped (REQ-FLT-004).
+// REQ-FLT-004
+pub(crate) fn endpoint_addr(
+    device: DeviceId,
+    hints: &[String],
+    relays: &RelayMap,
+) -> Result<EndpointAddr> {
     let id = EndpointId::from_bytes(device.as_bytes()).map_err(|e| NetError::Connect {
         device,
         reason: format!("not a valid public key: {e}"),
@@ -20,7 +26,8 @@ pub(crate) fn endpoint_addr(device: DeviceId, hints: &[String]) -> Result<Endpoi
     for hint in hints {
         if let Some(url) = hint.strip_prefix(RELAY_PREFIX) {
             match url.parse::<RelayUrl>() {
-                Ok(url) => addr = addr.with_relay_url(url),
+                Ok(url) if relays.contains(&url) => addr = addr.with_relay_url(url),
+                Ok(_) => tracing::debug!("skipping relay hint outside the configured relays"),
                 Err(e) => tracing::debug!(error = %e, "skipping bad relay hint"),
             }
         } else {
@@ -64,9 +71,29 @@ mod tests {
             "garbage".to_string(),
             "relay:::".to_string(),
         ];
-        let addr = endpoint_addr(device, &hints).unwrap();
+        let relays =
+            RelayMap::from_iter(["https://relay.example.org".parse::<RelayUrl>().unwrap()]);
+        let addr = endpoint_addr(device, &hints, &relays).unwrap();
         assert_eq!(addr.ip_addrs().count(), 1);
         assert_eq!(addr.relay_urls().count(), 1);
         assert_eq!(addr.id, key);
+    }
+
+    // verifies REQ-FLT-004
+    #[test]
+    fn relay_hints_outside_the_config_are_dropped() {
+        let key = iroh::SecretKey::from_bytes(&[5; 32]).public();
+        let device = DeviceId::new(*key.as_bytes());
+        let hints = vec![
+            "192.0.2.1:4000".to_string(),
+            "relay:https://elsewhere.example.net".to_string(),
+        ];
+        let relays =
+            RelayMap::from_iter(["https://relay.example.org".parse::<RelayUrl>().unwrap()]);
+        let addr = endpoint_addr(device, &hints, &relays).unwrap();
+        assert_eq!(addr.relay_urls().count(), 0);
+        assert_eq!(addr.ip_addrs().count(), 1);
+        let none = endpoint_addr(device, &hints, &RelayMap::empty()).unwrap();
+        assert_eq!(none.relay_urls().count(), 0);
     }
 }

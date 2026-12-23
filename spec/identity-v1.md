@@ -153,7 +153,10 @@ op is left:
 
 The access state starts with the owner and no grants. Apply the ordered ops one at a
 time. An op that is not authorized is skipped; it stays in the log, so that all members
-skip the same ops.
+skip the same ops. A device MAY refuse to store or forward an op that its own fold skips
+when the op arrives, so that a peer cannot use the log to spread unauthorized ops. A
+device MUST bound the ops it holds while their parents are missing, and MAY drop the
+oldest of them.
 
 - **Grant** is authorized when the author's role over `path_prefix` is at least manager
   and at least the granted role, the granted role is not owner, and the subject is not
@@ -166,8 +169,9 @@ skip the same ops.
 
   It removes the grant.
 - **Claim** is authorized when the target is a grant to an invite key that is in force,
-  and the claim's persona is the author. It adds a grant to that persona with the same
-  role, prefix and expiry.
+  and the claim's persona is the author. In one step it removes the invite grant and
+  adds a grant to that persona with the same role, prefix and expiry. The invite grant
+  is then no longer in force, so a second claim of it is not authorized.
 
 During the fold, a role is the highest role among the grants in force whose subject is
 the persona and whose prefix covers the path. Expiry is ignored during the fold, so
@@ -230,7 +234,12 @@ To accept, the recipient does the following:
 
 Once a member has folded the claim, the recipient is a member like any other.
 
-An invitation is a bearer secret until it is claimed. Anyone holding it can claim it
+An invitation is single use. The first claim that the fold applies uses up the invite
+grant (section 5.2), and every later claim of it is skipped, whoever makes it. Revoking
+the claimed grant therefore cannot be undone by claiming the same invitation again. A
+manager makes a new invitation for each recipient.
+
+Until it is claimed, an invitation is a bearer secret: anyone holding it can claim it,
 until the grant expires or is revoked. Managers SHOULD give invitations an expiry and
 SHOULD revoke invite grants that are no longer needed.
 

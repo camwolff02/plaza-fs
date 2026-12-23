@@ -5,17 +5,17 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
-use plaza_core::path::{covers, is_normalized};
+use plaza_core::path::covers;
 use plaza_core::vector::Vector;
 use plaza_proto::convert::vector_from_core;
 use plaza_proto::v1;
 use plaza_store::{FolderKind, LOCAL_DEVICE};
 
 use crate::engine::Inner;
-use crate::error::{Result, SyncError, io};
+use crate::error::{Result, SyncError};
 use crate::fsutil::{
-    Observed, conflict_name, exists, hash_file, is_reserved, now_u64, observe, read_only,
-    safe_target, set_mode, to_path,
+    Observed, exists, hash_file, is_reserved, is_valid_name, move_to_conflict_copy, now_u64,
+    observe, read_only, safe_target, set_mode, to_path,
 };
 use crate::global::core_vector;
 use crate::ignore::Ignore;
@@ -27,7 +27,7 @@ pub struct ScanReport {
     pub changed: usize,
     /// Entries that became tombstones.
     pub deleted: usize,
-    /// Names skipped: not UTF-8, not normalized, special files or unreadable directories.
+    /// Names skipped: not UTF-8, not normalized NFC, special files or unreadable directories.
     pub skipped: usize,
     /// Non-holder edits in a leased folder that were moved to conflict copies.
     pub lease_violations: usize,
@@ -50,7 +50,7 @@ impl Walk<'_> {
         if self.seen.contains(rel) {
             return Ok(false);
         }
-        if rel.is_empty() || !is_normalized(rel.as_bytes()) {
+        if !is_valid_name(rel) {
             self.skip();
             return Ok(false);
         }
@@ -132,9 +132,7 @@ impl Walk<'_> {
 
     // REQ-SYN-009
     fn violation(&mut self, rel: &str, path: &Path, obs: &Observed) -> Result<()> {
-        let copy = conflict_name(rel, obs.modified_s, self.e.short);
-        let copy_path = safe_target(self.e.root(), &copy)?;
-        fs::rename(path, &copy_path).map_err(io(path))?;
+        let copy = move_to_conflict_copy(self.e.root(), path, rel, obs.modified_s, self.e.short)?;
         self.removals.push(rel.to_string());
         self.report.lease_violations = self.report.lease_violations.saturating_add(1);
         self.visit(&copy)?;

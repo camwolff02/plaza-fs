@@ -222,8 +222,15 @@ pub fn apply(state: &mut AclState, op: &Op) -> (r: Result<(), AclError>)
             OpBody::Revoke { target } => exists|k: int| 0 <= k < old(state).grants@.len()
                 && old(state).grants@[k].op == target
                 && final(state).grants@ == old(state).grants@.remove(k),
-            OpBody::Claim { .. } => final(state).grants@.drop_last() == old(state).grants@
-                && final(state).grants@.len() == old(state).grants@.len() + 1,
+            OpBody::Claim { target, persona } => exists|k: int| 0 <= k < old(state).grants@.len()
+                && old(state).grants@[k].op == target
+                && old(state).grants@[k].invite
+                && final(state).grants@.drop_last() == old(state).grants@.remove(k)
+                && final(state).grants@.len() == old(state).grants@.len()
+                && final(state).grants@.last().subject == persona
+                && !final(state).grants@.last().invite
+                && final(state).grants@.last().role == old(state).grants@[k].role
+                && final(state).grants@.last().prefix@ == old(state).grants@[k].prefix@,
         },
 {
     if find_grant(state, op.id).is_some() {
@@ -296,6 +303,7 @@ pub fn apply(state: &mut AclState, op: &Op) -> (r: Result<(), AclError>)
                 prefix: t.prefix.clone(),
                 expires_at: t.expires_at,
             };
+            remove_at(&mut state.grants, idx);
             state.grants.push(g);
             Ok(())
         },
@@ -421,9 +429,50 @@ mod tests {
         assert_eq!(apply(&mut s, &claim(33, 4, 4)), Ok(()));
         assert_eq!(role_of(&s, key(4), b"x/y", None), Role::Viewer);
 
-        s.grants[1].expires_at = 100;
+        s.grants[0].expires_at = 100;
         assert_eq!(role_of(&s, key(4), b"x", Some(99)), Role::Viewer);
         assert_eq!(role_of(&s, key(4), b"x", Some(100)), Role::None);
         assert_eq!(role_of(&s, key(4), b"x", None), Role::Viewer);
+    }
+
+    #[test]
+    fn claim_uses_up_the_invitation() {
+        // verifies REQ-SHR-007
+        let mut s = AclState::new(key(1));
+        assert_eq!(
+            apply(&mut s, &grant(30, 1, 50, Role::Editor, b"", true)),
+            Ok(())
+        );
+        let claim = |id, persona| Op {
+            id: key(id),
+            author: key(persona),
+            body: OpBody::Claim {
+                target: key(30),
+                persona: key(persona),
+            },
+        };
+        assert_eq!(apply(&mut s, &claim(31, 4)), Ok(()));
+        assert!(
+            s.grants.iter().all(|g| !g.invite),
+            "a claim must remove the invite grant it names"
+        );
+        assert_eq!(
+            apply(&mut s, &claim(32, 5)),
+            Err(AclError::UnknownTarget),
+            "a second persona must not claim a used invitation"
+        );
+        let revoke = Op {
+            id: key(40),
+            author: key(1),
+            body: OpBody::Revoke { target: key(31) },
+        };
+        assert_eq!(apply(&mut s, &revoke), Ok(()));
+        assert_eq!(role_of(&s, key(4), b"a", None), Role::None);
+        assert_eq!(
+            apply(&mut s, &claim(33, 4)),
+            Err(AclError::UnknownTarget),
+            "claiming the old invitation again must not undo the revoke"
+        );
+        assert_eq!(role_of(&s, key(4), b"a", None), Role::None);
     }
 }

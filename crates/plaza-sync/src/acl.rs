@@ -17,6 +17,12 @@ use prost::Message;
 use crate::error::{Result, SyncError};
 use crate::fsutil::now_unix;
 
+/// The most ops [`AclLog`] holds while they wait for a parent or a claimed grant.
+pub const MAX_PENDING_OPS: usize = 1024;
+
+/// The most encoded bytes [`AclLog`] holds while ops wait for a parent or a claimed grant.
+pub const MAX_PENDING_BYTES: usize = 4 * 1024 * 1024;
+
 /// The subject of a new grant.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Subject {
@@ -64,11 +70,22 @@ pub struct AclView {
     rejected: BTreeMap<OpId, AclError>,
 }
 
+#[derive(Debug)]
+struct Held {
+    seq: u64,
+    signed: v1::Signed,
+    size: usize,
+    decoded: Option<(Vec<OpId>, Op)>,
+}
+
 /// The access-control log of one folder, backed by the store.
 #[derive(Debug)]
 pub struct AclLog {
     store: Store,
-    pending: BTreeMap<OpId, v1::Signed>,
+    pending: BTreeMap<OpId, Held>,
+    arrival: BTreeMap<u64, OpId>,
+    pending_bytes: usize,
+    next_seq: u64,
     view: AclView,
 }
 
@@ -96,10 +113,13 @@ impl AclLog {
         let mut log = Self {
             store: store.clone(),
             pending: BTreeMap::new(),
+            arrival: BTreeMap::new(),
+            pending_bytes: 0,
+            next_seq: 0,
             view,
         };
         let stored = store.acl_ops(folder)?;
-        log.ingest(stored);
+        log.ingest(stored, false);
         log.view.refold();
         Ok(log)
     }
@@ -111,17 +131,19 @@ impl AclLog {
 
     /// Verifies and adds encoded `Signed(AclOp)`s, in any order.
     ///
-    /// Ops whose parents or claimed grant are missing wait and are retried on later calls.
-    /// Ops that fail verification are dropped. Returns how many ops were added to the log.
-    /// Fails when the store cannot be written.
+    /// Ops whose parents or claimed grant are missing wait and are retried on later calls;
+    /// beyond [`MAX_PENDING_OPS`] ops or [`MAX_PENDING_BYTES`] bytes the oldest waiting op
+    /// is dropped. Ops that fail verification, or that the fold skips as not authorized
+    /// when they arrive, are dropped: they are neither stored nor sent to peers. Returns
+    /// how many ops were added to the log. Fails when the store cannot be written.
+    // REQ-SHR-001, REQ-SHR-003
     pub fn add_ops(&mut self, ops: Vec<Vec<u8>>) -> Result<usize> {
-        let added = self.ingest(ops);
+        let added = self.ingest(ops, true);
         for id in &added {
             if let Some(e) = self.view.ops.get(id) {
                 self.store.put_acl_op(self.view.folder, *id, &e.encoded)?;
             }
         }
-        self.view.refold();
         Ok(added.len())
     }
 
@@ -130,59 +152,69 @@ impl AclLog {
         self.pending.len()
     }
 
-    fn ingest(&mut self, ops: Vec<Vec<u8>>) -> Vec<OpId> {
+    fn ingest(&mut self, ops: Vec<Vec<u8>>, from_peer: bool) -> Vec<OpId> {
         for bytes in ops {
             let Ok(signed) = v1::Signed::decode(bytes.as_slice()) else {
                 continue;
             };
             let id = OpId::new(envelope_id(&signed));
-            if !self.view.ops.contains_key(&id) {
-                self.pending.insert(id, signed);
+            if self.view.ops.contains_key(&id) || self.pending.contains_key(&id) {
+                continue;
+            }
+            match decode(&self.view, &signed) {
+                Ok(decoded) => self.hold(id, signed, bytes.len(), decoded, from_peer),
+                Err(error) => tracing::debug!(error = %error, "acl op dropped"),
             }
         }
         let mut added = Vec::new();
         loop {
             let mut progress = false;
-            let ids: Vec<OpId> = self.pending.keys().copied().collect();
+            let ids: Vec<OpId> = self.arrival.values().copied().collect();
             for id in ids {
-                let Some(signed) = self.pending.get(&id) else {
+                let Some(held) = self.pending.get_mut(&id) else {
                     continue;
                 };
-                let known = &self.view.ops;
-                let decoded = decode_acl_op(signed, self.view.folder, &|g| {
-                    known.get(g).and_then(|e| e.invite_key)
+                if held.decoded.is_none() {
+                    match decode(&self.view, &held.signed) {
+                        Ok(decoded) => held.decoded = decoded,
+                        Err(error) => {
+                            tracing::debug!(error = %error, "acl op dropped");
+                            self.release(id);
+                            continue;
+                        }
+                    }
+                }
+                let ready = held.decoded.as_ref().is_some_and(|(parents, _)| {
+                    parents.iter().all(|p| self.view.ops.contains_key(p))
                 });
-                match decoded {
-                    Ok((op_id, parents, op)) if parents.iter().all(|p| known.contains_key(p)) => {
-                        let invite_key = match &op.body {
-                            OpBody::Grant {
-                                subject,
-                                invite: true,
-                                ..
-                            } => Some(*PersonaId::from_key(subject).as_bytes()),
-                            OpBody::Grant { .. } | OpBody::Revoke { .. } | OpBody::Claim { .. } => {
-                                None
-                            }
-                        };
-                        let encoded = signed.encode_to_vec();
-                        self.view.ops.insert(
-                            op_id,
-                            Entry {
-                                encoded,
-                                parents,
-                                op,
-                                invite_key,
-                            },
-                        );
-                        self.pending.remove(&id);
-                        added.push(op_id);
-                        progress = true;
-                    }
-                    Ok(_) | Err(ProtoError::UnknownGrant) => {}
-                    Err(error) => {
-                        tracing::debug!(error = %error, "acl op dropped");
-                        self.pending.remove(&id);
-                    }
+                if !ready {
+                    continue;
+                }
+                let Some(Held {
+                    signed,
+                    decoded: Some((parents, op)),
+                    ..
+                }) = self.release(id)
+                else {
+                    continue;
+                };
+                let invite_key = match &op.body {
+                    OpBody::Grant {
+                        subject,
+                        invite: true,
+                        ..
+                    } => Some(*PersonaId::from_key(subject).as_bytes()),
+                    OpBody::Grant { .. } | OpBody::Revoke { .. } | OpBody::Claim { .. } => None,
+                };
+                let entry = Entry {
+                    encoded: signed.encode_to_vec(),
+                    parents,
+                    op,
+                    invite_key,
+                };
+                if self.view.admit(id, entry, from_peer) {
+                    added.push(id);
+                    progress = true;
                 }
             }
             if !progress {
@@ -190,6 +222,56 @@ impl AclLog {
             }
         }
         added
+    }
+
+    fn hold(
+        &mut self,
+        id: OpId,
+        signed: v1::Signed,
+        size: usize,
+        decoded: Option<(Vec<OpId>, Op)>,
+        bounded: bool,
+    ) {
+        self.next_seq = self.next_seq.saturating_add(1);
+        let held = Held {
+            seq: self.next_seq,
+            signed,
+            size,
+            decoded,
+        };
+        self.pending.insert(id, held);
+        self.arrival.insert(self.next_seq, id);
+        self.pending_bytes = self.pending_bytes.saturating_add(size);
+        while bounded
+            && (self.pending.len() > MAX_PENDING_OPS || self.pending_bytes > MAX_PENDING_BYTES)
+        {
+            let Some(oldest) = self.arrival.values().next().copied() else {
+                break;
+            };
+            tracing::debug!("acl op dropped: too many ops wait for a parent");
+            self.release(oldest);
+        }
+    }
+
+    fn release(&mut self, id: OpId) -> Option<Held> {
+        let held = self.pending.remove(&id)?;
+        self.arrival.remove(&held.seq);
+        self.pending_bytes = self.pending_bytes.saturating_sub(held.size);
+        Some(held)
+    }
+}
+
+fn decode(
+    view: &AclView,
+    signed: &v1::Signed,
+) -> std::result::Result<Option<(Vec<OpId>, Op)>, ProtoError> {
+    let known = &view.ops;
+    match decode_acl_op(signed, view.folder, &|g| {
+        known.get(g).and_then(|e| e.invite_key)
+    }) {
+        Ok((_, parents, op)) => Ok(Some((parents, op))),
+        Err(ProtoError::UnknownGrant) => Ok(None),
+        Err(error) => Err(error),
     }
 }
 
@@ -261,6 +343,21 @@ impl AclView {
             .filter(|id| !have.contains(*id))
             .filter_map(|id| self.ops.get(id).map(|e| e.encoded.clone()))
             .collect()
+    }
+
+    fn admit(&mut self, id: OpId, entry: Entry, authorize: bool) -> bool {
+        self.ops.insert(id, entry);
+        if !authorize {
+            return true;
+        }
+        self.refold();
+        if !self.rejected.contains_key(&id) {
+            return true;
+        }
+        tracing::debug!("acl op dropped: not authorized");
+        self.ops.remove(&id);
+        self.refold();
+        false
     }
 
     // REQ-SHR-003, REQ-SHR-004
@@ -437,15 +534,89 @@ mod tests {
             "",
             0,
         );
-        assert_eq!(log.add_ops(vec![enc(&bad)]).unwrap(), 1);
+        assert_eq!(log.add_ops(vec![enc(&bad)]).unwrap(), 0);
         assert_eq!(log.view().role_of(pid(&x), "", 0), Role::None);
-        assert_eq!(
-            log.view().rejected(),
-            vec![(bad_id, AclError::Unauthorized)]
-        );
+        assert!(log.view().rejected().is_empty());
+        assert!(!log.view().heads().contains(&bad_id));
         let reloaded = AclLog::load(&store, folder).unwrap();
         assert_eq!(reloaded.view().members(), log.view().members());
-        assert_eq!(reloaded.view().rejected().len(), 1);
+    }
+
+    #[test]
+    fn ops_the_fold_skips_are_not_stored_or_forwarded() {
+        // verifies REQ-SHR-001, REQ-SHR-003
+        let owner = SecretKey::from_seed([1; 32]);
+        let stranger = SecretKey::from_seed([6; 32]);
+        let (store, folder) = setup(&owner);
+        let mut log = AclLog::load(&store, folder).unwrap();
+        let (g, _) = grant(
+            &owner,
+            log.view(),
+            Subject::Persona(PersonaId::new([7; 32])),
+            Role::Viewer,
+            "",
+            0,
+        );
+        log.add_ops(vec![enc(&g)]).unwrap();
+        let (forged, _) = grant(
+            &stranger,
+            log.view(),
+            Subject::Persona(pid(&stranger)),
+            Role::Manager,
+            "",
+            0,
+        );
+        assert_eq!(log.add_ops(vec![enc(&forged)]).unwrap(), 0);
+        assert_eq!(store.acl_ops(folder).unwrap(), vec![enc(&g)]);
+        assert_eq!(log.view().ops_not_in(&[]), vec![enc(&g)]);
+        assert_eq!(log.pending(), 0);
+    }
+
+    #[test]
+    fn waiting_ops_are_bounded_and_the_oldest_is_dropped() {
+        let owner = SecretKey::from_seed([1; 32]);
+        let (store, folder) = setup(&owner);
+        let mut log = AclLog::load(&store, folder).unwrap();
+        let (parent, parent_id) = grant(
+            &owner,
+            log.view(),
+            Subject::Persona(PersonaId::new([7; 32])),
+            Role::Viewer,
+            "",
+            0,
+        );
+        let viewer = |n: u8| {
+            v1::acl_op::Op::Grant(v1::Grant {
+                subject: Some(v1::Subject {
+                    kind: Some(v1::subject::Kind::Persona(vec![n; 32])),
+                }),
+                role: i32::from(role_from_core(Role::Viewer)),
+                path_prefix: String::new(),
+                expires_at: 0,
+            })
+        };
+        let (child, _) = make_acl_op(&owner, folder, &[parent_id], 1, viewer(8));
+        log.add_ops(vec![enc(&child)]).unwrap();
+        let unknown = [OpId::new([9; 32])];
+        let filler: Vec<Vec<u8>> = (0..MAX_PENDING_OPS)
+            .map(|i| {
+                enc(&make_acl_op(
+                    &owner,
+                    folder,
+                    &unknown,
+                    i64::try_from(i).unwrap(),
+                    viewer(10),
+                )
+                .0)
+            })
+            .collect();
+        log.add_ops(filler).unwrap();
+        assert_eq!(log.pending(), MAX_PENDING_OPS);
+        assert_eq!(
+            log.add_ops(vec![enc(&parent)]).unwrap(),
+            1,
+            "the child was dropped"
+        );
     }
 
     #[test]
@@ -557,7 +728,7 @@ mod tests {
         let (r, _) = revoke(&manager, log.view(), e_id);
         push(&mut log, r);
         let expected = log.view().members();
-        assert_eq!(expected.len(), 3);
+        assert_eq!(expected.len(), 2);
 
         for order in [vec![4, 3, 2, 1, 0], vec![2, 4, 0, 3, 1]] {
             let fresh = Store::open_temporary().unwrap();

@@ -12,7 +12,8 @@ use plaza_proto::frame::{MAX_FRAME_LEN, read_frame, write_frame};
 use plaza_proto::ids::DeviceId;
 use plaza_proto::v1::{self, frame::Message};
 use prost::Message as _;
-use tokio::sync::{mpsc, oneshot};
+use tokio::io::AsyncWrite;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
@@ -22,6 +23,8 @@ use crate::util::lock;
 
 const INBOUND_QUEUE: usize = 1024;
 const OUTBOUND_QUEUE: usize = 256;
+const QUEUE_BYTES: u32 = 64 * 1024 * 1024;
+const _: () = assert!(QUEUE_BYTES >= MAX_FRAME_LEN);
 const CLOSE_FLUSH_WAIT: Duration = Duration::from_secs(2);
 
 /// Timing of a session; the defaults are the protocol values.
@@ -60,9 +63,11 @@ struct Pending {
 }
 
 enum Out {
-    Frame(v1::Frame),
+    Frame(v1::Frame, Option<OwnedSemaphorePermit>),
     Close(v1::Frame),
 }
+
+type Inbound = (v1::Frame, OwnedSemaphorePermit);
 
 struct Shared {
     remote: DeviceId,
@@ -71,6 +76,7 @@ struct Shared {
     next_id: AtomicU64,
     pending: Mutex<Pending>,
     out: mpsc::Sender<Out>,
+    out_bytes: Arc<Semaphore>,
     shutdown: CancellationToken,
 }
 
@@ -113,8 +119,11 @@ impl Shared {
         if len > u64::from(MAX_FRAME_LEN) {
             return Err(NetError::Proto(ProtoError::FrameTooLarge(len)));
         }
+        let permit = charge(&self.out_bytes, frame.encoded_len())
+            .await
+            .ok_or_else(|| NetError::Closed(self.closed_reason()))?;
         self.out
-            .send(Out::Frame(frame))
+            .send(Out::Frame(frame, Some(permit)))
             .await
             .map_err(|_| NetError::Closed(self.closed_reason()))
     }
@@ -134,7 +143,7 @@ impl Drop for WaiterGuard<'_> {
 /// An established PXP session. Share it behind an `Arc`; every method takes `&self`.
 pub struct Session {
     shared: Arc<Shared>,
-    inbound: tokio::sync::Mutex<mpsc::Receiver<v1::Frame>>,
+    inbound: tokio::sync::Mutex<mpsc::Receiver<Inbound>>,
     tasks: Vec<JoinHandle<()>>,
 }
 
@@ -160,6 +169,28 @@ async fn read_hello(recv: &mut RecvStream) -> Result<v1::Hello> {
         Some(_) => Err(NetError::ExpectedHello),
         None => Err(NetError::Closed("peer closed during handshake".into())),
     }
+}
+
+fn byte_budget() -> Arc<Semaphore> {
+    Arc::new(Semaphore::new(
+        usize::try_from(QUEUE_BYTES).unwrap_or(usize::MAX),
+    ))
+}
+
+async fn charge(budget: &Arc<Semaphore>, len: usize) -> Option<OwnedSemaphorePermit> {
+    let n = u32::try_from(len).unwrap_or(u32::MAX).min(QUEUE_BYTES);
+    Arc::clone(budget).acquire_many_owned(n).await.ok()
+}
+
+async fn write_within<W: AsyncWrite + Unpin>(
+    send: &mut W,
+    frame: &v1::Frame,
+    limit: Duration,
+) -> Result<()> {
+    within(limit, "frame write", async {
+        Ok(write_frame(send, frame).await?)
+    })
+    .await
 }
 
 async fn within<T>(
@@ -231,11 +262,12 @@ impl Session {
             next_id: AtomicU64::new(1),
             pending: Mutex::new(Pending::default()),
             out: out_tx,
+            out_bytes: byte_budget(),
             shutdown: CancellationToken::new(),
         });
         let tasks = vec![
             tokio::spawn(write_loop(Arc::clone(&shared), send, out_rx)),
-            tokio::spawn(read_loop(Arc::clone(&shared), recv, in_tx)),
+            tokio::spawn(read_loop(Arc::clone(&shared), recv, in_tx, byte_budget())),
         ];
         Self {
             shared,
@@ -306,7 +338,12 @@ impl Session {
     /// The next inbound frame other than a Response, LeaseResponse or Ping, or `None` once the
     /// session has ended. Callers must keep reading, or the peer's frames back up.
     pub async fn next_inbound(&self) -> Option<v1::Frame> {
-        self.inbound.lock().await.recv().await
+        self.inbound
+            .lock()
+            .await
+            .recv()
+            .await
+            .map(|(frame, _)| frame)
     }
 
     /// Sends a Close frame with `reason`, then ends the session.
@@ -316,7 +353,9 @@ impl Session {
                 reason: reason.to_string(),
             })),
         };
-        if self.shared.out.send(Out::Close(frame)).await.is_ok() {
+        let queued =
+            tokio::time::timeout(CLOSE_FLUSH_WAIT, self.shared.out.send(Out::Close(frame)));
+        if matches!(queued.await, Ok(Ok(()))) {
             let wait = CLOSE_FLUSH_WAIT.saturating_add(CLOSE_FLUSH_WAIT);
             let _ = tokio::time::timeout(wait, self.shared.shutdown.cancelled()).await;
         }
@@ -340,15 +379,20 @@ async fn write_loop(shared: Arc<Shared>, mut send: SendStream, mut rx: mpsc::Rec
             () = shared.shutdown.cancelled() => return,
             out = rx.recv() => out,
             () = tokio::time::sleep(shared.opts.ping_after) => {
-                Some(Out::Frame(v1::Frame { message: Some(Message::Ping(v1::Ping {})) }))
+                Some(Out::Frame(v1::Frame { message: Some(Message::Ping(v1::Ping {})) }, None))
             }
         };
-        let (frame, closing) = match next {
-            Some(Out::Frame(f)) => (f, false),
-            Some(Out::Close(f)) => (f, true),
+        let (frame, closing, permit) = match next {
+            Some(Out::Frame(f, permit)) => (f, false, permit),
+            Some(Out::Close(f)) => (f, true, None),
             None => return,
         };
-        if let Err(e) = write_frame(&mut send, &frame).await {
+        let written = tokio::select! {
+            () = shared.shutdown.cancelled() => return,
+            w = write_within(&mut send, &frame, shared.opts.dead_after) => w,
+        };
+        drop(permit);
+        if let Err(e) = written {
             shared.fail(&format!("write failed: {e}"));
             return;
         }
@@ -363,7 +407,12 @@ async fn write_loop(shared: Arc<Shared>, mut send: SendStream, mut rx: mpsc::Rec
 }
 
 // REQ-NET-005
-async fn read_loop(shared: Arc<Shared>, mut recv: RecvStream, inbound: mpsc::Sender<v1::Frame>) {
+async fn read_loop(
+    shared: Arc<Shared>,
+    mut recv: RecvStream,
+    inbound: mpsc::Sender<Inbound>,
+    budget: Arc<Semaphore>,
+) {
     let reason = loop {
         let read = tokio::select! {
             () = shared.shutdown.cancelled() => return,
@@ -397,11 +446,65 @@ async fn read_loop(shared: Arc<Shared>, mut recv: RecvStream, inbound: mpsc::Sen
             },
             Some(Message::Ping(_)) => {}
             other => {
-                if inbound.send(v1::Frame { message: other }).await.is_err() {
+                let frame = v1::Frame { message: other };
+                let queued = tokio::select! {
+                    () = shared.shutdown.cancelled() => return,
+                    permit = charge(&budget, frame.encoded_len()) => match permit {
+                        Some(p) => inbound.send((frame, p)).await.is_ok(),
+                        None => false,
+                    },
+                };
+                if !queued {
                     break "inbound queue closed".to_string();
                 }
             }
         }
     };
     shared.fail(&reason);
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+    use futures_util::FutureExt;
+
+    use super::*;
+
+    fn big_frame() -> v1::Frame {
+        v1::Frame {
+            message: Some(Message::Response(v1::Response {
+                id: 1,
+                data: vec![0; 1024 * 1024],
+                code: 0,
+            })),
+        }
+    }
+
+    // verifies REQ-NET-005
+    #[test]
+    fn queued_frames_are_bounded_by_bytes() {
+        let budget = byte_budget();
+        let frames = QUEUE_BYTES / MAX_FRAME_LEN;
+        let full = usize::try_from(MAX_FRAME_LEN).unwrap();
+        let held: Vec<OwnedSemaphorePermit> = (0..frames)
+            .map(|_| charge(&budget, full).now_or_never().flatten().unwrap())
+            .collect();
+        assert!(
+            charge(&budget, 1).now_or_never().is_none(),
+            "byte bound not held"
+        );
+        drop(held);
+        assert!(charge(&budget, 1).now_or_never().flatten().is_some());
+    }
+
+    // verifies REQ-NET-005
+    #[tokio::test]
+    async fn a_write_to_a_peer_that_stops_reading_times_out() {
+        let (mut send, _unread) = tokio::io::duplex(1024);
+        let written = write_within(&mut send, &big_frame(), Duration::from_millis(50)).await;
+        assert!(
+            matches!(written, Err(NetError::Timeout { .. })),
+            "{written:?}"
+        );
+    }
 }

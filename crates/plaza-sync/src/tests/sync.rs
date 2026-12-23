@@ -107,6 +107,7 @@ async fn concurrent_edit_keeps_both_with_same_winner() {
         "f.txt",
         i64::try_from(BASE_TIME + 20).unwrap(),
         a.device.short_id().value(),
+        1,
     );
     assert_eq!(copies[0].name, expected);
     assert_eq!(b.read(&expected), b"edit from a");

@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
@@ -253,14 +253,22 @@ impl Node {
         if !path.is_absolute() {
             return Err(NodeError::BadRequest("folder path must be absolute".into()));
         }
-        fs::create_dir_all(path).map_err(NodeError::io(format!("create {}", path.display())))?;
-        let root = path
-            .canonicalize()
-            .map_err(NodeError::io(format!("resolve {}", path.display())))?;
-        let taken = self.runtimes().iter().any(|rt| rt.record().path == root);
-        if taken {
-            return Err(NodeError::Conflict("another folder uses that path".into()));
+        if path.components().any(|c| c == Component::ParentDir) {
+            return Err(NodeError::BadRequest(
+                "folder path must not contain ..".into(),
+            ));
         }
+        let root = canonical(path)?;
+        let overlaps = self.runtimes().iter().any(|rt| {
+            let other = rt.record().path;
+            root.starts_with(&other) || other.starts_with(&root)
+        });
+        if overlaps {
+            return Err(NodeError::Conflict(
+                "the path is inside, equal to or contains another folder".into(),
+            ));
+        }
+        fs::create_dir_all(&root).map_err(NodeError::io(format!("create {}", root.display())))?;
         Ok(root)
     }
 
@@ -454,6 +462,23 @@ async fn run_pull(node: &Node, rt: &Arc<FolderRt>) {
     }
 }
 
+fn canonical(path: &Path) -> Result<PathBuf> {
+    let mut existing = path;
+    let mut rest = Vec::new();
+    while !existing.exists() {
+        let (Some(parent), Some(name)) = (existing.parent(), existing.file_name()) else {
+            break;
+        };
+        rest.push(name);
+        existing = parent;
+    }
+    let mut root = existing
+        .canonicalize()
+        .map_err(NodeError::io(format!("resolve {}", path.display())))?;
+    root.extend(rest.iter().rev());
+    Ok(root)
+}
+
 fn fresh_index_id() -> u64 {
     let mut b = [0u8; 8];
     rand::fill(&mut b);
@@ -504,5 +529,41 @@ mod tests {
         assert_eq!((p.state.as_str(), p.kind.as_str()), ("paused", "on_demand"));
         node.remove_folder(id).unwrap();
         assert!(node.folders().await.unwrap().is_empty());
+    }
+
+    // verifies REQ-SHR-005
+    #[tokio::test]
+    async fn a_folder_cannot_be_inside_or_contain_another() {
+        let state = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let node = Node::open(state.path(), NodeConfig::default_for("a")).unwrap();
+        let root = data.path().join("work");
+        node.create_folder("Work", &root, FolderKind::SendReceive, WriteMode::Open)
+            .await
+            .unwrap();
+        for overlapping in [root.join("shared"), data.path().to_path_buf()] {
+            let nested = node
+                .create_folder(
+                    "Nested",
+                    &overlapping,
+                    FolderKind::SendReceive,
+                    WriteMode::Open,
+                )
+                .await;
+            assert!(
+                matches!(nested, Err(NodeError::Conflict(_))),
+                "{} accepted",
+                overlapping.display()
+            );
+        }
+        assert!(!root.join("shared").exists(), "a refused path was created");
+        node.create_folder(
+            "Next",
+            &data.path().join("work2"),
+            FolderKind::SendReceive,
+            WriteMode::Open,
+        )
+        .await
+        .unwrap();
     }
 }

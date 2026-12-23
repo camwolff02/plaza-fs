@@ -375,6 +375,7 @@ message FleetRequest {
     UpdateOffer update = 12;
     RestartCommand restart = 13;
     RescanCommand rescan = 14;
+    UpdateChunk chunk = 15;
   }
 }
 
@@ -387,7 +388,12 @@ message TelemetryQuery {
 
 message UpdateOffer {
   bytes manifest = 1;  // encoded Signed(ReleaseManifest)
-  bytes binary = 2;    // full binary; fleet-v1 limits the size
+  bytes binary = 2;    // MUST be empty; the binary follows in UpdateChunk requests
+}
+
+message UpdateChunk {
+  bytes data = 1;  // the next bytes of the binary
+  bool last = 2;   // true on the final chunk
 }
 
 message RestartCommand {}

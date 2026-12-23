@@ -19,9 +19,9 @@ use crate::error::{Result, SyncError, io};
 use crate::fsutil::{
     CONFLICT_MARK, STATE_DIR, exists, now_unix, read_only, read_range, safe_target, tmp_path,
 };
-use crate::global::{global, is_needed, winner};
+use crate::global::{global, is_needed, lease_ctx, winner};
 use crate::ignore::Ignore;
-use crate::puller::{self, BlockSource, PullReport, discard, local_block, validate_blocks};
+use crate::puller::{self, BlockSource, PullReport, discard, discard_later, validate_blocks};
 use crate::scanner::{self, ScanReport};
 use crate::versioner::{FileVersion, Versioner};
 
@@ -58,6 +58,11 @@ pub struct FolderEngine {
 struct RunState {
     last_scan: Option<i64>,
     last_error: Option<String>,
+}
+
+enum ReadPlan {
+    Done(Vec<u8>),
+    Fetch(v1::FileInfo, u64),
 }
 
 #[derive(Debug)]
@@ -100,6 +105,15 @@ impl FolderEngine {
         &self.inner
     }
 
+    pub(crate) async fn blocking<T, F>(&self, f: F) -> Result<T>
+    where
+        T: Send + 'static,
+        F: FnOnce(&Inner) -> Result<T> + Send + 'static,
+    {
+        let me = self.clone();
+        tokio::task::spawn_blocking(move || f(&me.inner)).await?
+    }
+
     /// Scans the whole folder on a blocking thread. Fails on a store or root I/O error.
     pub async fn scan(&self) -> Result<ScanReport> {
         let me = self.clone();
@@ -125,7 +139,7 @@ impl FolderEngine {
 
     /// Applies every needed entry. Per-entry failures are in the report.
     pub async fn pull<S: BlockSource>(&self, source: &S) -> Result<PullReport> {
-        let r = puller::pull(&self.inner, source).await;
+        let r = puller::pull(self, source).await;
         self.inner.finished(r.as_ref().err(), false);
         r
     }
@@ -169,7 +183,7 @@ impl FolderEngine {
                     s.conflicts = s.conflicts.saturating_add(1);
                 }
             }
-            let Some(g) = winner(e.leased(), &entries) else {
+            let Some(g) = winner(lease_ctx(e), &entries) else {
                 continue;
             };
             if !g.deleted {
@@ -246,12 +260,19 @@ impl FolderEngine {
             .find(|v| v.stamp == stamp)
             .ok_or_else(|| SyncError::NoSuchFile(format!("{name}~{stamp}")))?;
         let tmp = tmp_path(e.root())?;
-        fs::copy(&version.path, &tmp).map_err(io(&version.path))?;
-        if exists(&target)?.is_some() {
-            e.versioner().archive(&target, name)?;
+        let restored = fs::copy(&version.path, &tmp)
+            .and_then(|_| File::open(&tmp).and_then(|f| f.sync_all()))
+            .map_err(io(&tmp))
+            .and_then(|()| match exists(&target)? {
+                Some(_) => e.versioner().archive(&target, name),
+                None => Ok(()),
+            })
+            .and_then(|()| crate::fsutil::ensure_parent(&target))
+            .and_then(|()| fs::rename(&tmp, &target).map_err(io(&tmp)));
+        if let Err(err) = restored {
+            discard(&tmp);
+            return Err(err);
         }
-        crate::fsutil::ensure_parent(&target)?;
-        fs::rename(&tmp, &target).map_err(io(&tmp))?;
         self.scan_path(name)
     }
 
@@ -266,52 +287,24 @@ impl FolderEngine {
         len: u64,
         source: &S,
     ) -> Result<Vec<u8>> {
-        let e = &self.inner;
-        let g = e.live_global(name)?;
-        let end = offset.saturating_add(len).min(g.size);
-        if offset >= end {
-            return Ok(Vec::new());
-        }
-        let want = u32::try_from(end.saturating_sub(offset))
-            .map_err(|_| SyncError::Overflow("read length"))?;
-        if let Some(path) = e.complete_copy(&g)? {
-            return read_range(&path, offset, want);
-        }
-        validate_blocks(&g)?;
-        let bs = u64::from(g.block_size);
+        let n = name.to_string();
+        let (g, end) = match self.blocking(move |e| e.plan_read(&n, offset, len)).await? {
+            ReadPlan::Done(data) => return Ok(data),
+            ReadPlan::Fetch(g, end) => (g, end),
+        };
         let first = offset
-            .checked_div(bs)
+            .checked_div(u64::from(g.block_size))
             .ok_or(SyncError::Overflow("block size"))?;
+        let mut report = PullReport::default();
         let mut out = Vec::new();
-        for (i, b) in g
-            .blocks
-            .iter()
-            .enumerate()
-            .skip(usize::try_from(first).unwrap_or(usize::MAX))
-        {
+        for i in usize::try_from(first).unwrap_or(usize::MAX)..g.blocks.len() {
             let index = u64::try_from(i).map_err(|_| SyncError::Overflow("block index"))?;
             let start =
                 block_offset(index, g.block_size).ok_or(SyncError::Overflow("block offset"))?;
             if start >= end {
                 break;
             }
-            let hash =
-                <[u8; 32]>::try_from(b.hash.as_slice()).map_err(|_| SyncError::InvalidEntry {
-                    name: name.to_string(),
-                    why: "block hash is not 32 bytes",
-                })?;
-            let data = match local_block(e, &hash)? {
-                Some(d) => d,
-                None => source.fetch(e.folder(), name, start, b.size, hash).await?,
-            };
-            if u32::try_from(data.len()).ok() != Some(b.size)
-                || blake3::hash(&data).as_bytes() != &hash
-            {
-                return Err(SyncError::HashMismatch {
-                    name: name.to_string(),
-                    index: i,
-                });
-            }
+            let data = puller::block(self, source, &g, i, &mut report).await?;
             let from = usize::try_from(offset.saturating_sub(start)).unwrap_or(0);
             let to = usize::try_from(end.saturating_sub(start))
                 .unwrap_or(usize::MAX)
@@ -323,22 +316,36 @@ impl FolderEngine {
 
     /// Downloads the global version of `name` into `.plaza/cache/` and returns its path.
     pub async fn materialize<S: BlockSource>(&self, name: &str, source: &S) -> Result<PathBuf> {
-        let e = &self.inner;
-        let g = e.live_global(name)?;
-        if let Some(path) = e.complete_copy(&g)? {
-            return Ok(path);
-        }
-        validate_blocks(&g)?;
-        let tmp = tmp_path(e.root())?;
+        let n = name.to_string();
+        let planned = self
+            .blocking(move |e| {
+                let g = e.live_global(&n)?;
+                if let Some(path) = e.complete_copy(&g)? {
+                    return Ok(Err(path));
+                }
+                validate_blocks(&g)?;
+                let cache = e.cache_path(&g);
+                Ok(Ok((g, tmp_path(e.root())?, cache)))
+            })
+            .await?;
+        let (g, tmp, cache) = match planned {
+            Ok(p) => p,
+            Err(path) => return Ok(path),
+        };
         let mut report = PullReport::default();
-        let cache = e.cache_path(&g);
-        let r = match puller::assemble(e, source, &g, &tmp, &mut report).await {
-            Ok(()) => crate::fsutil::ensure_parent(&cache)
-                .and_then(|()| fs::rename(&tmp, &cache).map_err(io(&tmp))),
+        let r = match puller::assemble(self, source, &g, &tmp, &mut report).await {
+            Ok(()) => {
+                let (t, c) = (tmp.clone(), cache.clone());
+                self.blocking(move |_| {
+                    crate::fsutil::ensure_parent(&c)?;
+                    fs::rename(&t, &c).map_err(io(&t))
+                })
+                .await
+            }
             Err(err) => Err(err),
         };
         if let Err(err) = r {
-            discard(&tmp);
+            discard_later(self, tmp).await;
             return Err(err);
         }
         Ok(cache)
@@ -399,6 +406,21 @@ impl Inner {
             }
             Some(_) | None => Ok(()),
         }
+    }
+
+    fn plan_read(&self, name: &str, offset: u64, len: u64) -> Result<ReadPlan> {
+        let g = self.live_global(name)?;
+        let end = offset.saturating_add(len).min(g.size);
+        if offset >= end {
+            return Ok(ReadPlan::Done(Vec::new()));
+        }
+        let want = u32::try_from(end.saturating_sub(offset))
+            .map_err(|_| SyncError::Overflow("read length"))?;
+        if let Some(path) = self.complete_copy(&g)? {
+            return Ok(ReadPlan::Done(read_range(&path, offset, want)?));
+        }
+        validate_blocks(&g)?;
+        Ok(ReadPlan::Fetch(g, end))
     }
 
     fn live_global(&self, name: &str) -> Result<v1::FileInfo> {

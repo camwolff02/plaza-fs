@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use iroh::endpoint::{PortmapperConfig, RelayMode, presets};
-use iroh::{Endpoint, RelayUrl, Watcher};
+use iroh::{Endpoint, RelayMap, RelayUrl, Watcher};
 use plaza_proto::ids::DeviceId;
 use plaza_proto::keys::SecretKey;
 use tokio::sync::{Mutex, Semaphore, mpsc};
@@ -144,6 +144,7 @@ struct Inner {
     device: DeviceId,
     secret: SecretKey,
     servers: Vec<String>,
+    relays: RelayMap,
     local: Option<LocalDiscovery>,
     incoming: Mutex<mpsc::Receiver<Incoming>>,
     tasks: std::sync::Mutex<Vec<JoinHandle<()>>>,
@@ -199,6 +200,7 @@ impl Net {
     // REQ-NET-001, REQ-NET-002, REQ-SEC-001
     pub async fn bind(cfg: NetConfig) -> Result<Self> {
         let mode = relay_mode(&cfg.relay)?;
+        let relays = mode.relay_map();
         let relay_enabled = cfg.relay != RelayChoice::Disabled;
         let device = DeviceId::new(cfg.secret.public());
         let mut builder = Endpoint::builder(presets::Minimal)
@@ -258,6 +260,7 @@ impl Net {
                 device,
                 secret: cfg.secret,
                 servers: cfg.discovery_servers,
+                relays,
                 local,
                 incoming: Mutex::new(rx),
                 tasks: std::sync::Mutex::new(tasks),
@@ -307,7 +310,7 @@ impl Net {
             return Err(NetError::NoAddress(device));
         }
         let addresses: Vec<String> = addresses.into_iter().collect();
-        let target = endpoint_addr(device, &addresses)?;
+        let target = endpoint_addr(device, &addresses, &self.inner.relays)?;
         if target.is_empty() {
             return Err(NetError::NoAddress(device));
         }

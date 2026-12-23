@@ -111,6 +111,9 @@ enum Command {
     Link {
         /// The code shown on the other device.
         code: Option<String>,
+        /// Link even though this device's persona has folders; its key is kept as a backup.
+        #[arg(long)]
+        force: bool,
     },
     /// Print events; `--follow` keeps waiting for new ones.
     Events {
@@ -464,11 +467,14 @@ async fn run(cli: Cli) -> Res {
             let body = json!({ "id": id, "addresses": addresses, "name": name });
             out(c.json(Method::POST, "/v1/devices", Some(&body)).await?)?;
         }
-        Command::Link { code: None } => {
+        Command::Link { code: None, .. } => {
             out(c.json(Method::POST, "/v1/devices/link-code", None).await?)?
         }
-        Command::Link { code: Some(code) } => {
-            let body = json!({ "code": code });
+        Command::Link {
+            code: Some(code),
+            force,
+        } => {
+            let body = json!({ "code": code, "force": force });
             out(c
                 .json(Method::POST, "/v1/devices/link", Some(&body))
                 .await?)?;

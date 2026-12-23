@@ -82,6 +82,8 @@ struct Shutdown {
     term: tokio::signal::unix::Signal,
     #[cfg(unix)]
     int: tokio::signal::unix::Signal,
+    #[cfg(test)]
+    injected: Option<tokio::sync::mpsc::Receiver<&'static str>>,
 }
 
 impl Shutdown {
@@ -91,6 +93,8 @@ impl Shutdown {
         Ok(Self {
             term: signal(SignalKind::terminate()).map_err(io("install SIGTERM handler"))?,
             int: signal(SignalKind::interrupt()).map_err(io("install SIGINT handler"))?,
+            #[cfg(test)]
+            injected: None,
         })
     }
 
@@ -100,11 +104,26 @@ impl Shutdown {
     }
 
     /// Resolves with the name of the signal received.
-    #[cfg(unix)]
+    #[cfg(all(unix, not(test)))]
     async fn recv(&mut self) -> &'static str {
         tokio::select! {
             _ = self.term.recv() => "TERM",
             _ = self.int.recv() => "INT",
+        }
+    }
+
+    #[cfg(all(unix, test))]
+    async fn recv(&mut self) -> &'static str {
+        let injected = async {
+            match self.injected.as_mut() {
+                Some(rx) => rx.recv().await.unwrap_or("TERM"),
+                None => std::future::pending().await,
+            }
+        };
+        tokio::select! {
+            _ = self.term.recv() => "TERM",
+            _ = self.int.recv() => "INT",
+            sig = injected => sig,
         }
     }
 
@@ -123,18 +142,26 @@ pub async fn run_supervisor(
     daemon_args: Vec<String>,
     opts: SupervisorOptions,
 ) -> Result<i32, SupervisorError> {
+    supervise(state_dir, &daemon_args, opts, Shutdown::new()?).await
+}
+
+async fn supervise(
+    state_dir: &Path,
+    daemon_args: &[String],
+    opts: SupervisorOptions,
+    mut shutdown: Shutdown,
+) -> Result<i32, SupervisorError> {
     ensure_installed(state_dir)?;
     if update::link_name(state_dir, CURRENT_LINK).is_none() {
         return Err(SupervisorError::NoCurrent(state_dir.to_owned()));
     }
-    let mut shutdown = Shutdown::new()?;
     let mut backoff = INITIAL_BACKOFF;
     let mut probation: Option<Probation> = None;
     loop {
         // A stale file from the last run would pass for a healthy new release.
         let _ = fs::remove_file(update::health_path(state_dir));
         let started = Instant::now();
-        let mut child = spawn_daemon(state_dir, &daemon_args).await?;
+        let mut child = spawn_daemon(state_dir, daemon_args).await?;
         if let Some(p) = probation.take() {
             match wait_healthy(
                 &mut child,
@@ -157,6 +184,12 @@ pub async fn run_supervisor(
                 }
                 Health::Signal(sig) => {
                     stop_child(&mut child, sig).await;
+                    // REQ-FLT-003
+                    rollback(
+                        state_dir,
+                        &p,
+                        &format!("stopped by SIG{sig} before reporting healthy"),
+                    )?;
                     return Ok(0);
                 }
                 Health::Exited(code) => {
@@ -547,6 +580,43 @@ exit 75
             update::last_update(dir.path()).unwrap().result,
             UpdateResult::RolledBack
         );
+    }
+
+    // verifies REQ-FLT-003
+    #[tokio::test]
+    async fn signal_during_probation_rolls_back() {
+        let dir = setup(&stage_script("echo up > \"$3/fifo\"; exec sleep 30"));
+        let fifo = dir.path().join("fifo");
+        assert!(
+            std::process::Command::new("mkfifo")
+                .arg(&fifo)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let (tx, rx) = tokio::sync::mpsc::channel(1);
+        let mut shutdown = Shutdown::new().unwrap();
+        shutdown.injected = Some(rx);
+        let signaller = tokio::task::spawn_blocking(move || {
+            fs::read(&fifo).unwrap();
+            tx.blocking_send("TERM").unwrap();
+        });
+        let o = SupervisorOptions {
+            health_timeout: Duration::from_secs(60),
+            max_backoff: Duration::from_secs(2),
+        };
+        assert_eq!(supervise(dir.path(), &[], o, shutdown).await.unwrap(), 0);
+        signaller.await.unwrap();
+        assert_eq!(
+            update::link_name(dir.path(), CURRENT_LINK).as_deref(),
+            Some("0")
+        );
+        let rec = update::last_update(dir.path()).unwrap();
+        assert_eq!(
+            (rec.release_number, rec.result),
+            (1, UpdateResult::RolledBack)
+        );
+        assert!(update::read_pending(dir.path()).unwrap().is_none());
     }
 
     #[tokio::test]

@@ -124,7 +124,17 @@ async fn revocation_stops_later_changes() {
         "sync never started"
     );
 
-    a.node.revoke(s.folder, s.grant).await.unwrap();
+    let guest = b.node.persona_id().to_string();
+    let detail = a.node.folder(s.folder).await.unwrap();
+    let claimed = detail
+        .members
+        .iter()
+        .find(|m| m.persona_id == guest && !m.invite)
+        .expect("the owner never folded the guest's claim");
+    a.node
+        .revoke(s.folder, claimed.op_id.parse().unwrap())
+        .await
+        .unwrap();
     a.node
         .write(s.folder, "after.txt", b"2".to_vec())
         .await

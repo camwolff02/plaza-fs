@@ -11,10 +11,11 @@ use plaza_net::{ALPN_FLEET, ALPN_LINK, ALPN_PXP, Connection};
 use plaza_proto::ids::{DeviceId, FolderId, OpId, PersonaId};
 use plaza_proto::v1::{self, frame::Message};
 use plaza_store::{DeviceRecord, IndexState};
-use plaza_sync::{BlockSource, SourceError, SyncError, filter_incoming, filter_outgoing};
+use plaza_sync::{AclView, BlockSource, SourceError, SyncError, filter_incoming, filter_outgoing};
 use prost::Message as _;
 use serde_json::json;
 use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio_util::sync::CancellationToken;
 
 use crate::error::Result;
@@ -27,6 +28,9 @@ const DIAL_TICK: Duration = Duration::from_secs(2);
 const FIRST_BACKOFF: Duration = Duration::from_secs(1);
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
 const MAX_REQUEST: u32 = 16 * 1024 * 1024;
+const MAX_INFLIGHT_REQUESTS: usize = 64;
+const MAX_INFLIGHT_BYTES: u32 = 64 * 1024 * 1024;
+const _: () = assert!(MAX_INFLIGHT_BYTES >= MAX_REQUEST);
 
 #[derive(Clone, Copy, Debug, Default)]
 struct PeerFolder {
@@ -45,6 +49,7 @@ pub(crate) struct Peer {
     folders: Mutex<HashMap<FolderId, PeerFolder>>,
     theirs: Mutex<HashMap<FolderId, v1::ClusterFolder>>,
     send_lock: tokio::sync::Mutex<()>,
+    budget: RequestBudget,
 }
 
 impl Peer {
@@ -55,6 +60,40 @@ impl Peer {
 
     fn is_active(&self, folder: FolderId) -> bool {
         lock(&self.folders).get(&folder).is_some_and(|f| f.active)
+    }
+}
+
+/// The requests from one peer that are being answered, bounded by count and by bytes.
+struct RequestBudget {
+    count: Arc<Semaphore>,
+    bytes: Arc<Semaphore>,
+}
+
+struct Admitted {
+    _count: OwnedSemaphorePermit,
+    _bytes: OwnedSemaphorePermit,
+}
+
+impl RequestBudget {
+    fn new() -> Self {
+        Self {
+            count: Arc::new(Semaphore::new(MAX_INFLIGHT_REQUESTS)),
+            bytes: Arc::new(Semaphore::new(
+                usize::try_from(MAX_INFLIGHT_BYTES).unwrap_or(usize::MAX),
+            )),
+        }
+    }
+
+    async fn admit(&self, size: u32) -> Option<Admitted> {
+        let count = Arc::clone(&self.count).acquire_owned().await.ok()?;
+        let bytes = Arc::clone(&self.bytes)
+            .acquire_many_owned(size.min(MAX_REQUEST))
+            .await
+            .ok()?;
+        Some(Admitted {
+            _count: count,
+            _bytes: bytes,
+        })
     }
 }
 
@@ -293,6 +332,7 @@ fn establish(node: &Node, session: Session, hello: &v1::Hello, dialer: DeviceId)
         folders: Mutex::default(),
         theirs: Mutex::default(),
         send_lock: tokio::sync::Mutex::new(()),
+        budget: RequestBudget::new(),
     });
     let winner = node.device_id().min(remote);
     let replaced = {
@@ -395,8 +435,14 @@ async fn handle_frame(node: &Node, peer: &Arc<Peer>, frame: v1::Frame) -> bool {
             .await;
         }
         Some(Message::Request(r)) => {
+            let Some(admitted) = peer.budget.admit(r.size).await else {
+                return false;
+            };
             let (n, p) = (node.clone(), Arc::clone(peer));
-            node.spawn(async move { answer_request(&n, &p, r).await });
+            node.spawn(async move {
+                answer_request(&n, &p, r).await;
+                drop(admitted);
+            });
         }
         Some(Message::LeaseRequest(r)) => answer_lease(node, peer, r).await,
         Some(Message::AclSync(s)) => handle_acl_sync(node, &s).await,
@@ -484,8 +530,12 @@ async fn handle_cluster_config(node: &Node, peer: &Arc<Peer>, cc: v1::ClusterCon
             continue;
         };
         let Ok(rt) = node.runtime(id) else { continue };
-        acl_exchange(peer, &rt, &cf).await;
-        store_hints(node, &rt, &cf.devices);
+        if has_any_role(&rt.view(), peer.persona, now()) {
+            acl_exchange(peer, &rt, &cf).await;
+            store_hints(node, &rt, &cf.devices);
+        } else {
+            ask_for_claim(peer, id).await;
+        }
         lock(&peer.theirs).insert(id, cf);
         activate(node, peer, &rt);
     }
@@ -524,6 +574,14 @@ async fn acl_exchange(peer: &Peer, rt: &FolderRt, cf: &v1::ClusterFolder) {
         )
         .await;
     }
+}
+
+async fn ask_for_claim(peer: &Peer, folder: FolderId) {
+    let want = v1::AclWant {
+        folder: folder.as_bytes().to_vec(),
+        heads: Vec::new(),
+    };
+    send(peer, Message::AclWant(want)).await;
 }
 
 // pxp-v1 section 4.2
@@ -582,7 +640,11 @@ fn activate(node: &Node, peer: &Arc<Peer>, rt: &FolderRt) {
         .index_states
         .iter()
         .find(|s| s.device == me.as_bytes().as_slice());
-    let full = reported.is_none_or(|s| s.index_id != rec.local_index_id);
+    let pending = lock(&peer.folders)
+        .get(&rt.id)
+        .is_some_and(|f| f.active && f.full);
+    let widened = grants_changed(node, rt.id, peer.device, read_grants(&view, peer.persona));
+    let full = pending || widened || reported.is_none_or(|s| s.index_id != rec.local_index_id);
     let sent = if full {
         0
     } else {
@@ -597,6 +659,21 @@ fn activate(node: &Node, peer: &Arc<Peer>, rt: &FolderRt) {
         },
     );
     spawn_send(node, peer, rt.id);
+}
+
+fn read_grants(view: &AclView, persona: PersonaId) -> BTreeSet<OpId> {
+    view.members()
+        .into_iter()
+        .filter(|m| !m.invite && m.persona == persona)
+        .map(|m| m.op)
+        .collect()
+}
+
+fn grants_changed(node: &Node, folder: FolderId, device: DeviceId, grants: BTreeSet<OpId>) -> bool {
+    let mut known = lock(&node.inner.sent_grants);
+    known
+        .insert((folder, device), grants.clone())
+        .is_some_and(|old| old != grants)
 }
 
 fn spawn_send(node: &Node, peer: &Arc<Peer>, folder: FolderId) {
@@ -730,24 +807,33 @@ async fn serve_block(node: &Node, peer: &Peer, r: &v1::Request) -> (Vec<u8>, v1:
     if r.size > MAX_REQUEST {
         return (Vec::new(), v1::ErrorCode::Generic);
     }
-    match rt
-        .engine()
-        .read_range(&r.name, r.offset, u64::from(r.size), &NoSource)
-        .await
-    {
-        Ok(data)
-            if !r.hash.is_empty()
-                && blake3::hash(&data).as_bytes().as_slice() != r.hash.as_slice() =>
-        {
+    let engine = rt.engine();
+    let (name, offset, size, hash) = (r.name.clone(), r.offset, u64::from(r.size), r.hash.clone());
+    let handle = tokio::runtime::Handle::current();
+    let read = blocking(move || {
+        let read = handle.block_on(engine.read_range(&name, offset, size, &NoSource));
+        Ok(read.map(|data| {
+            let matches =
+                hash.is_empty() || blake3::hash(&data).as_bytes().as_slice() == hash.as_slice();
+            (data, matches)
+        }))
+    })
+    .await;
+    match read {
+        Ok(Ok((_, false))) => {
             rt.rescan.notify_one();
             (Vec::new(), v1::ErrorCode::HashMismatch)
         }
-        Ok(data) => {
+        Ok(Ok((data, true))) => {
             node.inner.telemetry.incr("blocks_served", 1);
             (data, v1::ErrorCode::None)
         }
-        Err(SyncError::NoSuchFile(_) | SyncError::Source(_)) => {
+        Ok(Err(SyncError::NoSuchFile(_) | SyncError::Source(_))) => {
             (Vec::new(), v1::ErrorCode::NoSuchFile)
+        }
+        Ok(Err(e)) => {
+            tracing::debug!(error = %e, "block read failed");
+            (Vec::new(), v1::ErrorCode::Generic)
         }
         Err(e) => {
             tracing::debug!(error = %e, "block read failed");
@@ -834,7 +920,7 @@ async fn handle_acl_want(node: &Node, peer: &Peer, w: &v1::AclWant) {
         .iter()
         .filter_map(|h| OpId::from_bytes(h).ok())
         .collect();
-    let ops = rt.view().ops_not_in(&theirs);
+    let ops = ops_for_peer(&rt.view(), peer.persona, &theirs, now());
     if !ops.is_empty() {
         send(
             peer,
@@ -847,8 +933,102 @@ async fn handle_acl_want(node: &Node, peer: &Peer, w: &v1::AclWant) {
     }
 }
 
+// REQ-SHR-005
+fn ops_for_peer(view: &AclView, persona: PersonaId, theirs: &[OpId], t: i64) -> Vec<Vec<u8>> {
+    if has_any_role(view, persona, t) {
+        view.ops_not_in(theirs)
+    } else {
+        Vec::new()
+    }
+}
+
 pub(crate) async fn send(peer: &Peer, msg: Message) {
     if let Err(e) = peer.session.send(v1::Frame { message: Some(msg) }).await {
         tracing::debug!(device = %peer.device, error = %e, "send failed");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use futures_util::FutureExt;
+    use plaza_core::role::Role;
+    use plaza_store::{FolderKind, WriteMode};
+
+    use super::*;
+    use crate::config::NodeConfig;
+
+    async fn node_with_folder() -> (tempfile::TempDir, Node, Arc<FolderRt>) {
+        let dir = tempfile::tempdir().unwrap();
+        let node = Node::open(&dir.path().join("state"), NodeConfig::default_for("a")).unwrap();
+        let f = node
+            .create_folder(
+                "Docs",
+                &dir.path().join("docs"),
+                FolderKind::SendReceive,
+                WriteMode::Open,
+            )
+            .await
+            .unwrap();
+        let rt = node.runtime(f.id.parse().unwrap()).unwrap();
+        (dir, node, rt)
+    }
+
+    // verifies REQ-NET-005
+    #[test]
+    fn request_budget_holds_requests_past_the_count_and_byte_limits() {
+        let budget = RequestBudget::new();
+        let mut held: Vec<Admitted> = (0..MAX_INFLIGHT_REQUESTS)
+            .map(|_| budget.admit(0).now_or_never().flatten().unwrap())
+            .collect();
+        assert!(
+            budget.admit(0).now_or_never().is_none(),
+            "count limit not held"
+        );
+        held.clear();
+        let full = MAX_INFLIGHT_BYTES / MAX_REQUEST;
+        let big: Vec<Admitted> = (0..full)
+            .map(|_| budget.admit(MAX_REQUEST).now_or_never().flatten().unwrap())
+            .collect();
+        assert!(
+            budget.admit(1).now_or_never().is_none(),
+            "byte limit not held"
+        );
+        drop(big);
+        assert!(budget.admit(1).now_or_never().flatten().is_some());
+    }
+
+    // verifies REQ-SHR-005
+    #[tokio::test]
+    async fn acl_ops_are_sent_only_to_members() {
+        let (_dir, node, rt) = node_with_folder().await;
+        let stranger = PersonaId::new([7; 32]);
+        assert!(ops_for_peer(&rt.view(), stranger, &[], now()).is_empty());
+        node.share(rt.id, Role::Viewer, "", 0, Some(stranger))
+            .await
+            .unwrap();
+        assert!(!ops_for_peer(&rt.view(), stranger, &[], now()).is_empty());
+    }
+
+    // verifies REQ-SHR-005
+    #[tokio::test]
+    async fn a_widened_grant_forces_a_full_index() {
+        let (_dir, node, rt) = node_with_folder().await;
+        let bo = PersonaId::new([7; 32]);
+        let device = DeviceId::new([8; 32]);
+        node.share(rt.id, Role::Viewer, "docs", 0, Some(bo))
+            .await
+            .unwrap();
+        let narrow = read_grants(&rt.view(), bo);
+        assert!(!grants_changed(&node, rt.id, device, narrow.clone()));
+        assert!(!grants_changed(&node, rt.id, device, narrow));
+        node.share(rt.id, Role::Viewer, "", 0, Some(bo))
+            .await
+            .unwrap();
+        assert!(grants_changed(
+            &node,
+            rt.id,
+            device,
+            read_grants(&rt.view(), bo)
+        ));
     }
 }

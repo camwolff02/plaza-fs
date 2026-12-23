@@ -21,6 +21,7 @@ path = "src/main.rs"
 plaza-proto.workspace = true
 prost.workspace = true
 axum.workspace = true
+hyper-util = { version = "0.1.22", features = ["http1", "server-auto", "service", "tokio"] }
 clap.workspace = true
 tokio.workspace = true
 serde.workspace = true
