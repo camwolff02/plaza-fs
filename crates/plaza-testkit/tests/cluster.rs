@@ -155,27 +155,22 @@ async fn a_write_without_the_lease_becomes_a_conflict_copy() {
     let s = share_and_join(&a, &b, Role::Editor, WriteMode::Leased)
         .await
         .unwrap();
+    a.node
+        .write(s.folder, "doc.txt", b"holder".to_vec())
+        .await
+        .unwrap();
     let lease = a
         .node
         .lease(s.folder, "doc.txt", LeaseAction::Acquire)
         .await
         .unwrap();
-    assert!(lease.me);
-    a.node
-        .write(s.folder, "doc.txt", b"holder".to_vec())
-        .await
-        .unwrap();
+    assert!(
+        lease.me,
+        "the device that created doc.txt does not hold its lease"
+    );
     assert!(
         wait_until(DEADLINE, || b.has(s.folder, "doc.txt")).await,
         "b never received doc.txt"
-    );
-
-    assert!(
-        b.node
-            .lease(s.folder, "doc.txt", LeaseAction::Acquire)
-            .await
-            .is_err(),
-        "a second holder was granted"
     );
 
     let path = b.root("member").join("doc.txt");
@@ -192,6 +187,14 @@ async fn a_write_without_the_lease_becomes_a_conflict_copy() {
     assert!(copied, "the lease violation left no conflict copy");
     let (bytes, _) = a.node.read(s.folder, "doc.txt", 0, None).await.unwrap();
     assert_eq!(bytes, b"holder", "the holder's content was replaced");
+
+    // pxp-v1 section 8: a holder whose file matches its announced record grants a request.
+    let granted = b
+        .node
+        .lease(s.folder, "doc.txt", LeaseAction::Acquire)
+        .await
+        .expect("the holder refused a lease request with a clean file");
+    assert!(granted.me, "the granted lease does not name the requester");
     a.stop().await;
     b.stop().await;
 }
