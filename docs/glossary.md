@@ -1,122 +1,105 @@
----
-type: Glossary
-title: "Plaza FS glossary"
-description: "The project vocabulary: one entry per term, with the meaning used in this repo."
-tags: [glossary]
-status: stable
-generated: { by: codex/gpt-5, at: "2026-12-15T00:00:00Z" }
----
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+# Glossary
 
-# Terms
+One entry per term, with the meaning used in this repository. Specs: [spec/](../spec/README.md).
 
-## Plaza FS
+## Plaza
 
-A decentralized, self-hosted file storage and sync system: device-to-device sync inspired
-by Syncthing with a Google-Drive-like experience (folder trees, versions, sharing), data
-staying on the user's machines. Rust core, Linux first-class.
+A peer-to-peer file system: folder sync, remote file access and sharing at a chosen role,
+with no server. Code is AGPL-3.0-only, specs and docs are CC-BY-4.0.
 
-## OKF
+## Device
 
-Open Knowledge Format, a versioned format for bundles of Markdown knowledge. This repo
-uses v0.3. See the [conventions](okf-conventions.md).
+One installation of Plaza on one machine. It has a device key, which is also its transport
+key. Its id is the public key in a 56-character text form.
 
-## Bundle
+## Persona
 
-A directory of Markdown files forming one OKF unit of distribution. In this repo: `docs/`.
+A person, identified by a persona key. A persona certifies its devices, so a new laptop
+gets the person's access without a new grant. Sharing names personas.
 
-## Concept
+## Folder
 
-One knowledge file in a bundle: Markdown with a frontmatter mapping carrying at least a
-`type`. The path minus `.md` is its ID. `index.md` and `log.md` are reserved and never
-concepts.
+A directory tree that devices keep in sync. Its id is the hash of its folder genesis.
 
-## Trust tier
+## Folder genesis
 
-The confidence a reader may place in a concept, computed from its `verified` events:
-`unverified`, `machine-confirmed`, or `human-reviewed`. Advisory, not access control.
+The first op of a folder's ACL log. Its hash is the folder id, so no one can reuse an id.
 
-## Ticket
+## ACL op
 
-One unit of work in `.tickets/`, one markdown file, driven by `scripts/tk`. See the
-[ticket conventions](tickets.md).
+One append-only, signed change to a folder's access state: grant, revoke, claim and so on.
+Peers fold all ops with one deterministic function: revokes first, ties by op id, no clock.
 
-## Epic
+## Role
 
-A ticket that groups a phase of work: it depends on its topic tickets and stays blocked
-until they close. The research phase is epic `pf-vru5`.
+What a persona may do: viewer, editor, manager or owner. A grant may be limited to a path
+prefix.
+
+## Invitation
+
+A way to add a persona: an invite key plus a Claim op signed by the invitee.
+
+## Lease
+
+A single-writer permission for a path in a leased folder. One device holds it and may write.
+Others read. Open folders have no leases and keep conflict copies.
+
+## Epoch
+
+A counter that changes when a folder key or lease generation changes. A message with an old
+epoch is rejected.
+
+## Global entry
+
+The merged view of one path across all devices: the winning version, chosen by version
+vectors and the conflict order.
+
+## On-demand folder
+
+A folder whose files are fetched when opened, not copied up front. It is mountable over
+WebDAV.
+
+## Conflict copy
+
+The loser of a concurrent edit in an open folder, kept next to the winner. Nothing is lost.
+
+## PXP
+
+Plaza Exchange Protocol: sessions, indexes, blocks, conflicts and leases between peers
+([pxp-v1](../spec/pxp-v1.md)).
+
+## Control API
+
+The loopback HTTP JSON API with a bearer token through which the CLI, the desktop app and
+agents operate a node ([control-v1](../spec/control-v1.md)).
+
+## Operator
+
+A persona that a node's owner lists in its opt-in operator list. It may query, restart and
+update that node ([fleet-v1](../spec/fleet-v1.md)). The list is empty by default.
+
+## Release key
+
+An Ed25519 key that signs release manifests. It is separate from operator keys.
+
+## Release number
+
+An integer in a signed manifest. A node refuses a release with a number not above its own.
 
 ## Gate
 
-`scripts/check`: OKF validation plus `cargo fmt`, `clippy`, and `test`. It is the single
-definition of done.
+`scripts/check`: the one definition of done. `--full` is what CI runs.
+
+## Trace matrix
+
+`docs/requirements/trace.md`: each requirement with the spec, code and tests that cite it.
+Built by `scripts/trace`.
+
+## Ticket
+
+One unit of work in `.tickets/`, driven by `scripts/tk`. See [tickets.md](tickets.md).
 
 ## ADR
 
-Architecture Decision Record: a concept of type `Decision` recording a decision, its
-drivers, the options considered, and the consequences. In `docs/decisions/`.
-
-## SRS
-
-Software Requirements Specification. This repo's draft lives at
-[requirements/srs.md](requirements/srs.md), structured after IEEE 830 / ISO 29148.
-
-## Research phase
-
-The current phase (epic `pf-vru5`): gather cited, trustworthy information about the
-problem space, one concept per topic, no design decisions. Design starts only after the
-research tickets close (ADR-0002).
-
-## Platform tier
-
-The support level of an OS. Tier 1 (first-class): Linux. Tier 2: macOS, Android.
-Tier 3 (best effort): Windows, iOS.
-
-## Content addressing
-
-Storing and referring to data by a cryptographic digest of its content rather than by a
-path, enabling deduplication and integrity checks. A research topic (ticket `pf-31wf`).
-
-## Delta transfer
-
-Transferring only the difference between two versions of a file rather than the whole
-file. A research topic (ticket `pf-u6x2`).
-
-## NAT traversal
-
-Techniques for establishing a direct connection between two devices that sit behind
-network address translators (hole punching, relays, STUN/TURN). A research topic
-(ticket `pf-6q28`).
-
-## Conflict resolution
-
-The policy for deciding what happens when two or more devices edit the same file
-concurrently. A research topic (ticket `pf-f0td`).
-
-## Knowledge base first
-
-The research method: look up the local bundle and cached knowledge before searching the
-web, and record web findings as cited concepts.
-
-## Capability grant
-
-A signed, scoped statement of authority. Plaza uses distinct read, write,
-membership-management, and storage grants so authority does not imply unrelated power.
-
-## Scope
-
-The exact object tree controlled by a capability grant: an individual file or a collection.
-
-## Key epoch
-
-The monotonically advancing encryption-key generation for a scope. New content after a
-recipient removal uses a fresh epoch that the removed recipient does not receive.
-
-## Storage peer
-
-A device authorized to retain encrypted replica objects for a scope, without being given a
-content-decryption, write, or membership-management capability.
-
-## Replica receipt
-
-A signed statement from a storage peer that it accepted specified encrypted objects at a
-given time. It is evidence of acceptance, not proof of indefinite retention.
+Architecture decision record. See the [decision log](decisions/index.md).

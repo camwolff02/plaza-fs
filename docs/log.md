@@ -1,4 +1,15 @@
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Log
+
+Newest first. Entries before 2026-12-22 describe the prototype.
+
+## 2026-12-22 (MVP refactor)
+
+- **Refactor**: The repository was rebuilt as a spec-first MVP: `spec/`, a Rust workspace in
+  `crates/`, and a new desktop app. Added ADR-0010 to ADR-0021, rewrote the decision log,
+  glossary, ticket conventions, development environment and skills, and scoped the OKF
+  conventions to `docs/research`. ADR-0001, ADR-0002, ADR-0003 and ADR-0007 were marked
+  superseded or amended. Tickets for the prototype were closed as superseded by ADR-0010.
 
 ## 2026-12-22
 

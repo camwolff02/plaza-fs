@@ -1,9 +1,10 @@
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 ---
 type: Decision
 title: "ADR-0003: Infra: one set of skills, tickets, and a gate"
 description: "How work is coordinated across agent harnesses and humans: in-repo tickets, plain-markdown skills, and a single quality gate."
 tags: [decision, adr, process, agents]
-status: stable
+status: "amended by ADR-0017"
 generated: { by: opencode/qwen3.8-27b, at: "2026-12-14T21:30:00Z" }
 ---
 
@@ -11,6 +12,8 @@ generated: { by: opencode/qwen3.8-27b, at: "2026-12-14T21:30:00Z" }
 
 Status: accepted. Date: 2026-12-14. Decision-makers: project owner (stated in the
 founding request, not yet re-reviewed).
+
+Amended by: [ADR-0017](adr-0017-harness-neutral-agent-infrastructure.md).
 
 ## Context and problem
 

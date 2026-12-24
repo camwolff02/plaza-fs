@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 <!-- Template: a research finding concept. Copy to docs/research/<slug>.md, fill the
      placeholders, delete this comment and any line that does not apply. Every factual
      claim in the body must end with a footnote [^<source-id>] whose id matches a sources

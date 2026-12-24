@@ -2,3 +2,8 @@
 target/
 .devenv/
 dist/
+.tools/
+target/
+node_modules/
+# Leftover from the removed prototype UI; delete the folder locally.
+apps/plaza-ui/

@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+[package]
+name = "plaza-core"
+description = "Formally verified decision logic for the Plaza file system"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+vstd.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[package.metadata.verus]
+verify = true
+
+[lints]
+workspace = true

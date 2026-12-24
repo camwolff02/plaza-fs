@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 ---
 type: Decision
 title: "ADR-0006: Scoped capabilities and encrypted replica targets"

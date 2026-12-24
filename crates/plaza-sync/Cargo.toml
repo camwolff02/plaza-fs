@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+[package]
+name = "plaza-sync"
+description = "Folder engine: scan, ignore, global view, pull, conflicts, versions, ACL log and leases"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+plaza-core.workspace = true
+plaza-proto.workspace = true
+plaza-store.workspace = true
+blake3.workspace = true
+data-encoding.workspace = true
+globset.workspace = true
+notify.workspace = true
+prost.workspace = true
+rand.workspace = true
+thiserror.workspace = true
+time.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+unicode-normalization.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

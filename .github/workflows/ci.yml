@@ -1,0 +1,122 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# The CI gate. Each job runs one tier of scripts/check, so a red job names the tier.
+# Lint this file locally with actionlint (in the devenv shell).
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  RUST_BACKTRACE: 1
+
+jobs:
+  lint:
+    name: Lint, docs and trace
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.1
+        with:
+          components: rustfmt, clippy
+      - uses: astral-sh/setup-uv@v6
+      - name: Workflow lint
+        uses: docker://rhysd/actionlint:1.7.12
+        with:
+          args: -color
+      # verifies REQ-PRJ-005
+      - name: Text rules
+        run: scripts/lint-text
+      - name: Ticket dependencies
+        run: test "$(scripts/tk dep cycle)" = "No dependency cycles found"
+      - name: Research bundle
+        run: uv run --script scripts/okf_validate.py docs/research --strict
+      # verifies REQ-PRJ-003
+      - name: Requirement trace
+        run: python3 scripts/trace --check
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Clippy
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+
+  # REQ-PLT-001, REQ-PRJ-004
+  # verifies REQ-PLT-001
+  test:
+    name: Tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.1
+      - name: Unit and property tests
+        run: cargo test --locked --workspace --exclude plaza-testkit
+      - name: Cluster tests (several nodes on loopback in one process)
+        run: cargo test --locked -p plaza-testkit -- --test-threads 2
+
+  # REQ-PRJ-002
+  verus:
+    name: Verus proofs
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.1
+      - name: Fetch the pinned Verus release
+        run: scripts/setup
+      - name: Verify plaza-core
+        shell: bash
+        run: |
+          set -euo pipefail
+          . .tools/env.sh
+          cargo verus verify -p plaza-core 2>&1 | tee verus.log
+          grep -E 'verification results:: [0-9]+ verified, 0 errors' verus.log
+
+  desktop:
+    name: Desktop app (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: apps/plaza-desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/plaza-desktop/package-lock.json
+      - uses: dtolnay/rust-toolchain@1.100.1
+      - name: Linux system libraries
+        if: runner.os == 'Linux'
+        working-directory: .
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev
+      - run: npm ci --no-audit --no-fund
+      - name: Generate app icons from icon.svg
+        run: npm run icons
+      - run: npm run check
+      - run: npm test
+      - run: npm run build
+      - name: Native build
+        run: npx tauri build ${{ runner.os == 'macOS' && '--bundles app' || '--no-bundle' }}
+
+  # verifies REQ-PRJ-004
+  containers:
+    name: Container cluster scenarios
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sync, sharing and restart scenarios across containers
+        run: scripts/e2e-compose

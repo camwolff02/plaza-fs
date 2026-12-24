@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
+# Container scenario: three nodes in separate containers share one folder.
+# Checks sync, roles, revocation and restart persistence through the plaza CLI only.
+# Usage: scripts/e2e-compose [--keep]    (--keep leaves the containers running)
+# REQ-PRJ-004
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+COMPOSE=(docker compose -f deploy/compose.yaml)
+KEEP=0
+[ "${1:-}" = "--keep" ] && KEEP=1
+
+cleanup() {
+  status=$?
+  if [ "$status" -ne 0 ]; then
+    echo "--- logs" >&2
+    "${COMPOSE[@]}" logs --no-color --tail 80 >&2 || true
+  fi
+  if [ "$KEEP" -eq 0 ]; then
+    "${COMPOSE[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
+  fi
+  exit "$status"
+}
+trap cleanup EXIT
+
+fail() { echo "FAIL: $*" >&2; exit 1; }
+step() { echo "--- $*"; }
+
+# plaza on one node: on <node> <args...>
+on() {
+  local node=$1
+  shift
+  "${COMPOSE[@]}" exec -T "node-$node" plaza --json "$@"
+}
+
+# Read one field from JSON on stdin: field <python expression on j>
+field() { python3 -c "import json,sys; j=json.load(sys.stdin); print($1)"; }
+
+# wait_for <seconds> <description> <command...>: retry until the command succeeds.
+wait_for() {
+  local limit=$1 what=$2
+  shift 2
+  local end=$((SECONDS + limit))
+  until "$@" >/dev/null 2>&1; do
+    [ "$SECONDS" -lt "$end" ] || fail "timed out after ${limit}s: $what"
+    sleep 1
+  done
+}
+
+# never_within <seconds> <description> <command...>: the command must keep failing.
+never_within() {
+  local limit=$1 what=$2
+  shift 2
+  local end=$((SECONDS + limit))
+  while [ "$SECONDS" -lt "$end" ]; do
+    if "$@" >/dev/null 2>&1; then fail "$what"; fi
+    sleep 1
+  done
+}
+
+has_text() { [ "$(on "$1" cat "$FOLDER" "$2" 2>/dev/null)" = "$3" ]; }
+
+step "build and start three nodes"
+"${COMPOSE[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
+"${COMPOSE[@]}" up -d --build
+for n in a b c; do wait_for 60 "node-$n control API" on "$n" status; done
+
+step "node-a creates a folder"
+FOLDER=$(on a folders add Shared /data/shared | field "j['id']")
+[ -n "$FOLDER" ] || fail "no folder id"
+
+step "node-a invites node-b as editor and node-c as viewer"
+INV_B=$(on a share "$FOLDER" --role editor | field "j['invitation']")
+INV_C=$(on a share "$FOLDER" --role viewer | field "j['invitation']")
+on b join "$INV_B" /data/shared >/dev/null
+on c join "$INV_C" /data/shared >/dev/null
+
+step "a file written on node-a reaches node-b and node-c"
+printf 'hello' | on a put "$FOLDER" hello.txt >/dev/null
+wait_for 60 "hello.txt on node-b" has_text b hello.txt hello
+wait_for 60 "hello.txt on node-c" has_text c hello.txt hello
+
+step "an editor's write reaches the owner"
+printf 'from b' | on b put "$FOLDER" from-b.txt >/dev/null
+wait_for 60 "from-b.txt on node-a" has_text a from-b.txt "from b"
+
+step "a viewer cannot write"
+if printf 'from c' | on c put "$FOLDER" from-c.txt >/dev/null 2>&1; then
+  never_within 15 "viewer write reached node-a" has_text a from-c.txt "from c"
+fi
+
+step "node-a revokes node-b"
+B_PERSONA=$(on b status | field "j['persona_id']")
+B_OP=$(on a folders show "$FOLDER" \
+  | field "next((m['op_id'] for m in j['members'] if m['persona_id'] == '$B_PERSONA'), '')")
+[ -n "$B_OP" ] || fail "no grant found for node-b"
+on a revoke "$FOLDER" "$B_OP" >/dev/null
+printf 'after' | on a put "$FOLDER" after.txt >/dev/null
+wait_for 60 "after.txt on node-c" has_text c after.txt after
+never_within 15 "after.txt reached revoked node-b" has_text b after.txt after
+
+step "node-c keeps its data across a restart"
+"${COMPOSE[@]}" restart node-c >/dev/null
+wait_for 60 "node-c control API after restart" on c status
+wait_for 30 "hello.txt on node-c after restart" has_text c hello.txt hello
+
+echo "e2e-compose: all scenarios passed"

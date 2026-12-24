@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 ---
 type: Decision
 title: "ADR-0004: Privacy: the codex CLI boundary"

@@ -1,6 +1,6 @@
 ---
 id: pf-ntem
-status: in_progress
+status: closed
 deps: [pf-vu6q, pf-5ulf]
 links: []
 created: 2026-12-16T07:59:47Z
@@ -27,3 +27,7 @@ Added a local persisted prototype CLI. Peer synchronization, file-byte import, a
 **2026-12-17T01:53:58Z**
 
 Partial MVP delivered in commit 15e39da: documented init/identity/peer-add/serve/sync/status CLI transfers folder bytes over Iroh and preserves conflicts. Ticket remains open for scoped sharing, backup, and restore acceptance workflows.
+
+**2026-12-22T23:44:40Z**
+
+superseded by the MVP refactor (ADR-0010)

@@ -1,9 +1,10 @@
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 ---
 type: Decision
 title: "ADR-0001: Docs: an OKF v0.3 bundle"
 description: "How the project records durable knowledge: a single OKF v0.3 bundle with per-claim citations and honest trust tiers."
 tags: [decision, adr, docs, okf]
-status: stable
+status: "superseded in part by ADR-0010: OKF now applies to docs/research only"
 generated: { by: opencode/qwen3.8-27b, at: "2026-12-14T21:30:00Z" }
 sources:
   - id: okf-spec
@@ -15,6 +16,8 @@ sources:
 
 Status: accepted. Date: 2026-12-14. Decision-makers: project owner (stated in the
 founding request, not yet re-reviewed).
+
+Superseded in part by: [ADR-0010](adr-0010-spec-first-repository-layout.md): OKF now applies to docs/research only.
 
 ## Context and problem
 

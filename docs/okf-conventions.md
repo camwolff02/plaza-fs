@@ -1,26 +1,18 @@
----
-type: Guide
-title: "Documentation conventions (OKF v0.3)"
-description: "How agents and humans write and maintain this bundle, using the full OKF v0.3 feature set."
-tags: [docs, okf, process]
-status: stable
-generated: { by: opencode/qwen3.8-27b, at: "2026-12-14T21:30:00Z" }
-sources:
-  - id: okf-spec
-    resource: https://github.com/open-knowledge-format/open-knowledge-format/blob/main/SPEC.md
-    title: "OKF v0.3 specification"
----
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+# Research bundle conventions (OKF v0.3)
 
 # Rule
 
-`docs/` is an [OKF v0.3](https://github.com/open-knowledge-format/open-knowledge-format/blob/main/SPEC.md)
-bundle.[^okf-spec] Docs hold durable facts only; work (planned, in progress, done) lives in
-tickets ([tickets](tickets.md)). Every change to a doc follows this page and ends with
-`scripts/check` green.
+Only `docs/research/` is an [OKF v0.3](https://github.com/open-knowledge-format/open-knowledge-format/blob/main/SPEC.md)
+bundle.[^okf-spec] The rest of `docs/` is plain markdown (ADR-0010). The bundle holds cited
+research findings. Work state lives in tickets ([tickets](tickets.md)). Every change to the
+bundle ends with `scripts/check` green, which runs
+`python3 scripts/okf_validate.py docs/research --strict`. The validator needs PyYAML; if
+`python3` lacks it, run `uv run --script scripts/okf_validate.py docs/research --strict`.
 
 # Bundle structure
 
-* A bundle is a directory of Markdown files; `docs/` is this repo's bundle.
+* A bundle is a directory of Markdown files; `docs/research/` is this repo's bundle.
 * `index.md` and `log.md` are reserved: they are listings and history, never concepts.
 * Any other file with frontmatter is a **concept**. A file without frontmatter is a plain
   file, not an error, but it is also not knowledge a consumer will find.
@@ -76,9 +68,8 @@ must parse as a YAML mapping.[^okf-spec]
 
 * Every directory with more than one concept gets an `index.md` (no frontmatter) whose
   entries carry the concept's description.
-* `log.md` records what changed and when: a flat list grouped by date, newest first, with
-  `YYYY-MM-DD` headings. Add an entry in the same change as the doc change.
-* The gate `scripts/check` runs `scripts/okf_validate.py docs --strict`; it must pass
+* The bundle has no `log.md`. Dated history goes in [log.md](log.md) one level up.
+* The gate `scripts/check` runs `scripts/okf_validate.py docs/research --strict`; it must pass
   before a doc change is claimed done. Warnings are advisory; strict mode fails on them.
 
 # Style

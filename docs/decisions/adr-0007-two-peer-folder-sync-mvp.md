@@ -1,9 +1,10 @@
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 ---
 type: Decision
 title: "ADR-0007: Two-peer encrypted folder-sync MVP"
 description: "A deliberately narrow vertical slice from local folders through Iroh peer transfer, conflict preservation, and CLI control."
 tags: [decision, mvp, sync, filesystem, iroh, security]
-status: stable
+status: "superseded by ADR-0011..0013"
 generated: { by: codex/gpt-5, at: "2026-12-17T02:34:00Z" }
 sources:
   - id: srs
@@ -24,6 +25,8 @@ sources:
 
 Status: accepted for the MVP. Date: 2026-12-17. Decision-makers: project owner and
 implementation team.
+
+Superseded by: [ADR-0011](adr-0011-wire-format-protobuf.md), [ADR-0012](adr-0012-personas-and-acl-log.md) and [ADR-0013](adr-0013-single-writer-write-leases.md).
 
 ## Context and problem
 

@@ -1,0 +1,410 @@
+// SPDX-License-Identifier: CC-BY-4.0
+//
+// Plaza wire schema, version 1. This file is normative for every message named in
+// spec/pxp-v1.md, spec/identity-v1.md, spec/discovery-v1.md and spec/fleet-v1.md.
+// Field numbers are frozen once a version is released; new fields are additive.
+
+syntax = "proto3";
+
+package plaza.v1;
+
+// ---------------------------------------------------------------------------
+// Signed envelopes (identity-v1 section "Signatures")
+// ---------------------------------------------------------------------------
+
+// A detached Ed25519 signature over the exact bytes of `body`, prefixed by the
+// domain separation string for `context` (identity-v1, "Signature input").
+message Signed {
+  bytes body = 1;       // encoded inner message, signed byte for byte
+  bytes signer = 2;     // 32-byte Ed25519 public key
+  bytes signature = 3;  // 64-byte Ed25519 signature
+}
+
+// ---------------------------------------------------------------------------
+// Identity (identity-v1)
+// ---------------------------------------------------------------------------
+
+// Body of a Signed with context "plaza/device-cert/v1", signed by the persona.
+message DeviceCertificate {
+  bytes persona = 1;       // 32-byte persona public key
+  bytes device = 2;        // 32-byte device public key
+  string device_name = 3;
+  int64 issued_at = 4;     // unix seconds
+  int64 expires_at = 5;    // unix seconds, 0 = never
+}
+
+// Body of a Signed with context "plaza/persona-profile/v1", signed by the persona.
+message PersonaProfile {
+  bytes persona = 1;
+  string display_name = 2;
+  int64 updated_at = 3;
+}
+
+// ---------------------------------------------------------------------------
+// Folder governance: genesis and access-control log (identity-v1, "Folders")
+// ---------------------------------------------------------------------------
+
+enum Role {
+  ROLE_NONE = 0;
+  ROLE_VIEWER = 1;   // read
+  ROLE_EDITOR = 2;   // read and write
+  ROLE_MANAGER = 3;  // edit, share and revoke up to manager
+  ROLE_OWNER = 4;    // the genesis persona only
+}
+
+enum WriteMode {
+  WRITE_MODE_OPEN = 0;    // any editor may write any file; concurrent edits become conflict copies
+  WRITE_MODE_LEASED = 1;  // a file has at most one writing device at a time (pxp-v1, "Write leases")
+}
+
+// Body of a Signed with context "plaza/folder-genesis/v1", signed by the owner persona.
+// FolderId = BLAKE3-256 over the encoded Signed envelope bytes.
+message FolderGenesis {
+  bytes owner = 1;         // owner persona public key
+  string label = 2;
+  int64 created_at = 3;
+  bytes nonce = 4;         // 16 random bytes
+  WriteMode write_mode = 5;
+}
+
+// The subject of a grant.
+message Subject {
+  oneof kind {
+    bytes persona = 1;     // a persona public key
+    bytes invite_key = 2;  // an invitation public key, redeemable by a Claim
+  }
+}
+
+message Grant {
+  Subject subject = 1;
+  Role role = 2;           // VIEWER, EDITOR or MANAGER
+  string path_prefix = 3;  // "" = whole folder; otherwise a normalized folder path
+  int64 expires_at = 4;    // unix seconds, 0 = never
+}
+
+message Revoke {
+  bytes grant_op = 1;      // AclOpId of the Grant or Claim op being revoked
+}
+
+// Binds an invitation grant to the redeeming persona.
+message Claim {
+  bytes grant_op = 1;          // AclOpId of a Grant whose subject is an invite_key
+  bytes persona = 2;           // redeeming persona
+  bytes invite_signature = 3;  // Ed25519 signature by the invite key over the claim input
+}
+
+// Body of a Signed with context "plaza/acl-op/v1", signed by the author persona.
+// AclOpId = BLAKE3-256 over the encoded Signed envelope bytes.
+message AclOp {
+  bytes folder = 1;          // FolderId
+  repeated bytes parents = 2;  // AclOpIds of the author's current heads (may be empty)
+  bytes author = 3;          // author persona
+  int64 timestamp = 4;       // unix seconds, informative only
+  oneof op {
+    Grant grant = 10;
+    Revoke revoke = 11;
+    Claim claim = 12;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Invitations (identity-v1, "Invitations")
+// ---------------------------------------------------------------------------
+
+message Invitation {
+  bytes folder_genesis = 1;       // encoded Signed(FolderGenesis)
+  repeated bytes acl_ops = 2;     // encoded Signed(AclOp) chain needed to validate the grant
+  bytes grant_op = 3;             // AclOpId of the invite grant
+  bytes invite_secret = 4;        // 32-byte Ed25519 seed of the invite key
+  bytes inviter_device = 5;       // device public key to dial first
+  repeated string address_hints = 6;  // transport addresses of the inviter device
+  string inviter_name = 7;
+  string folder_label = 8;
+}
+
+// ---------------------------------------------------------------------------
+// Exchange protocol messages (pxp-v1)
+// ---------------------------------------------------------------------------
+
+message Hello {
+  string device_name = 1;
+  string client_name = 2;
+  string client_version = 3;
+  int64 timestamp = 4;
+  bytes device_certificate = 5;  // encoded Signed(DeviceCertificate)
+  bytes persona_profile = 6;     // encoded Signed(PersonaProfile), optional
+}
+
+enum FolderKind {
+  FOLDER_KIND_SEND_RECEIVE = 0;
+  FOLDER_KIND_SEND_ONLY = 1;
+  FOLDER_KIND_RECEIVE_ONLY = 2;
+  FOLDER_KIND_ON_DEMAND = 3;     // metadata synced, content fetched when opened
+}
+
+message FolderIndexState {
+  bytes device = 1;        // device public key whose index this describes
+  uint64 index_id = 2;
+  int64 max_sequence = 3;
+}
+
+message ClusterFolder {
+  bytes id = 1;                 // FolderId
+  bytes genesis = 2;            // encoded Signed(FolderGenesis)
+  repeated bytes acl_heads = 3; // AclOpIds of the sender's current ACL heads
+  FolderKind kind = 4;
+  repeated FolderIndexState index_states = 5;
+  repeated DeviceHint devices = 6;  // member devices the sender knows (pxp-v1, "Introductions")
+}
+
+message DeviceHint {
+  bytes certificate = 1;          // encoded Signed(DeviceCertificate)
+  repeated string addresses = 2;  // transport addresses last seen for the device
+}
+
+message ClusterConfig {
+  repeated ClusterFolder folders = 1;
+}
+
+message Counter {
+  uint64 id = 1;     // DeviceShortId
+  uint64 value = 2;
+}
+
+message Vector {
+  repeated Counter counters = 1;  // sorted by id ascending, no duplicates, no zero values
+}
+
+enum FileKind {
+  FILE_KIND_FILE = 0;
+  FILE_KIND_DIRECTORY = 1;
+  FILE_KIND_SYMLINK = 2;
+}
+
+message BlockInfo {
+  bytes hash = 1;  // BLAKE3-256 of the block bytes
+  uint32 size = 2;
+}
+
+message Lease {
+  uint64 holder = 1;     // DeviceShortId of the writing device, 0 = released
+  uint64 epoch = 2;      // strictly increases on every transfer
+  bytes holder_device = 3; // full device public key of the holder, empty when released
+}
+
+message FileInfo {
+  string name = 1;          // normalized folder path, "/" separated, NFC
+  FileKind kind = 2;
+  uint64 size = 3;
+  uint32 permissions = 4;   // unix mode bits 0o7777, 0 = unknown
+  int64 modified_s = 5;
+  int32 modified_ns = 6;
+  uint64 modified_by = 7;   // DeviceShortId
+  bool deleted = 8;
+  bool invalid = 9;
+  Vector version = 10;
+  int64 sequence = 11;
+  uint32 block_size = 12;
+  repeated BlockInfo blocks = 13;
+  string symlink_target = 14;
+  Lease lease = 15;
+  bytes blocks_hash = 16;   // BLAKE3-256 over the concatenated block hashes
+}
+
+message Index {
+  bytes folder = 1;
+  repeated FileInfo files = 2;
+  int64 last_sequence = 3;
+  uint64 index_id = 4;
+}
+
+message IndexUpdate {
+  bytes folder = 1;
+  repeated FileInfo files = 2;
+  int64 prev_sequence = 3;
+  int64 last_sequence = 4;
+  uint64 index_id = 5;
+}
+
+message Request {
+  uint64 id = 1;
+  bytes folder = 2;
+  string name = 3;
+  uint64 offset = 4;
+  uint32 size = 5;
+  bytes hash = 6;
+}
+
+enum ErrorCode {
+  ERROR_CODE_NONE = 0;
+  ERROR_CODE_GENERIC = 1;
+  ERROR_CODE_NO_SUCH_FILE = 2;
+  ERROR_CODE_INVALID_FILE = 3;
+  ERROR_CODE_FORBIDDEN = 4;
+  ERROR_CODE_HASH_MISMATCH = 5;
+}
+
+message Response {
+  uint64 id = 1;
+  bytes data = 2;
+  ErrorCode code = 3;
+}
+
+message AclSync {
+  bytes folder = 1;
+  repeated bytes ops = 2;  // encoded Signed(AclOp), any order
+}
+
+message AclWant {
+  bytes folder = 1;
+  repeated bytes heads = 2;  // sender's heads; receiver replies with ops the sender lacks
+}
+
+message LeaseRequest {
+  uint64 id = 1;
+  bytes folder = 2;
+  string name = 3;
+  uint64 epoch = 4;  // the epoch the requester has seen
+}
+
+enum LeaseDecision {
+  LEASE_DECISION_GRANTED = 0;
+  LEASE_DECISION_BUSY = 1;       // holder has unsynchronized local changes
+  LEASE_DECISION_NOT_HOLDER = 2;
+  LEASE_DECISION_FORBIDDEN = 3;
+}
+
+// Body of a Signed with context "plaza/lease-transfer/v1", signed by the current holder device.
+message LeaseTransfer {
+  bytes folder = 1;
+  string name = 2;
+  bytes from_device = 3;
+  bytes to_device = 4;   // empty = release
+  uint64 epoch = 5;      // new epoch, previous + 1
+  bytes blocks_hash = 6; // content the holder hands over
+}
+
+message LeaseResponse {
+  uint64 id = 1;
+  LeaseDecision decision = 2;
+  bytes transfer = 3;  // encoded Signed(LeaseTransfer) when GRANTED
+}
+
+message Ping {}
+
+message Close {
+  string reason = 1;
+}
+
+// One frame on a PXP stream.
+message Frame {
+  oneof message {
+    Hello hello = 1;
+    ClusterConfig cluster_config = 2;
+    Index index = 3;
+    IndexUpdate index_update = 4;
+    Request request = 5;
+    Response response = 6;
+    AclSync acl_sync = 7;
+    AclWant acl_want = 8;
+    LeaseRequest lease_request = 9;
+    LeaseResponse lease_response = 10;
+    Ping ping = 11;
+    Close close = 12;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Device linking (identity-v1, "Linking a device"), ALPN plaza/link/1
+// ---------------------------------------------------------------------------
+
+message LinkRequest {
+  bytes link_secret = 1;    // 32 bytes from the link code
+  bytes device = 2;         // the new device's public key
+  string device_name = 3;
+}
+
+message LinkResponse {
+  bool ok = 1;
+  string error = 2;
+  bytes persona_secret = 3;      // 32-byte persona seed, sent only over the authenticated link
+  bytes device_certificate = 4;  // encoded Signed(DeviceCertificate) for the new device
+  bytes persona_profile = 5;     // encoded Signed(PersonaProfile)
+}
+
+// A link code shown on an existing device and typed or scanned on the new device.
+message LinkCode {
+  bytes device = 1;                // existing device public key
+  repeated string address_hints = 2;
+  bytes link_secret = 3;
+  int64 expires_at = 4;
+}
+
+// ---------------------------------------------------------------------------
+// Discovery (discovery-v1)
+// ---------------------------------------------------------------------------
+
+// Body of a Signed with context "plaza/announce/v1", signed by the device key.
+message Announcement {
+  bytes device = 1;
+  repeated string addresses = 2;
+  uint64 instance_id = 3;  // random per process start
+  int64 timestamp = 4;
+}
+
+// ---------------------------------------------------------------------------
+// Fleet administration (fleet-v1)
+// ---------------------------------------------------------------------------
+
+// Body of a Signed with context "plaza/release/v1", signed by a release key.
+message ReleaseManifest {
+  string version = 1;     // semantic version string
+  uint64 release_number = 2;  // strictly increasing; anti-rollback counter
+  string target = 3;      // e.g. "aarch64-apple-darwin"
+  bytes binary_hash = 4;  // BLAKE3-256 of the plazad binary
+  uint64 binary_size = 5;
+  int64 published_at = 6;
+  string notes = 7;
+}
+
+message FleetRequest {
+  uint64 id = 1;
+  oneof op {
+    StatusQuery status = 10;
+    TelemetryQuery telemetry = 11;
+    UpdateOffer update = 12;
+    RestartCommand restart = 13;
+    RescanCommand rescan = 14;
+    UpdateChunk chunk = 15;
+  }
+}
+
+message StatusQuery {}
+
+message TelemetryQuery {
+  uint64 since_event = 1;  // return events with a sequence greater than this
+  uint32 max_events = 2;
+}
+
+message UpdateOffer {
+  bytes manifest = 1;  // encoded Signed(ReleaseManifest)
+  bytes binary = 2;    // MUST be empty; the binary follows in UpdateChunk requests
+}
+
+message UpdateChunk {
+  bytes data = 1;  // the next bytes of the binary
+  bool last = 2;   // true on the final chunk
+}
+
+message RestartCommand {}
+
+message RescanCommand {
+  bytes folder = 1;  // empty = all folders
+}
+
+message FleetResponse {
+  uint64 id = 1;
+  bool ok = 2;
+  string error = 3;
+  bytes json = 4;  // UTF-8 JSON document described in fleet-v1 per request kind
+}

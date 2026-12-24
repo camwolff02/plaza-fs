@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # OKF v0.3 producer cheat sheet
 
 The exact rules for writing concepts into an OKF v0.3 bundle. Source: OKF v0.3 `SPEC.md`,
@@ -6,7 +7,7 @@ authoritative when they disagree.
 
 ## Bundle structure
 
-- A bundle is a directory of Markdown files. `docs/` is this repo's bundle.
+- A bundle is a directory of Markdown files. `docs/research/` is this repo's bundle.
 - `index.md` and `log.md` are reserved: they are listings and history, never concepts.
 - Any other file with frontmatter is a **concept** (a file without frontmatter is a plain
   file, not an error).

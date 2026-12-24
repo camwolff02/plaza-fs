@@ -1,9 +1,10 @@
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 ---
 type: Decision
 title: "ADR-0002: Process: research phase first"
 description: "Why the design starts only after the research tickets close, and what the research phase must produce."
 tags: [decision, adr, process, research]
-status: stable
+status: "superseded by ADR-0010"
 generated: { by: opencode/qwen3.8-27b, at: "2026-12-14T21:30:00Z" }
 ---
 
@@ -11,6 +12,8 @@ generated: { by: opencode/qwen3.8-27b, at: "2026-12-14T21:30:00Z" }
 
 Status: accepted. Date: 2026-12-14. Decision-makers: project owner (stated in the
 founding request, not yet re-reviewed).
+
+Superseded by: [ADR-0010](adr-0010-spec-first-repository-layout.md): research is complete, and design and specification now proceed from the requirements.
 
 ## Context and problem
 

@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+[package]
+name = "plaza-cli"
+description = "The plaza command line client and the plazad daemon and supervisor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "plazad"
+path = "src/bin/plazad.rs"
+
+[[bin]]
+name = "plaza"
+path = "src/bin/plaza.rs"
+
+[dependencies]
+plaza-node.workspace = true
+plaza-proto.workspace = true
+plaza-net.workspace = true
+clap.workspace = true
+data-encoding.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

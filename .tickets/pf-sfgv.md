@@ -1,6 +1,6 @@
 ---
 id: pf-sfgv
-status: in_progress
+status: closed
 deps: []
 links: []
 created: 2026-12-17T03:09:05Z
@@ -17,3 +17,9 @@ Research the shell/toolchain and native filesystem boundaries, then build a mini
 
 A documented, tested Tauri demo shell uses the platform-neutral backend facade and the UI architecture retains CLI/API parity.
 
+
+## Notes
+
+**2026-12-22T23:44:40Z**
+
+superseded by the MVP refactor (ADR-0010)
