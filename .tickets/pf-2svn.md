@@ -1,6 +1,6 @@
 ---
 id: pf-2svn
-status: in_progress
+status: closed
 deps: []
 links: []
 created: 2026-12-17T03:00:19Z
@@ -35,3 +35,7 @@ Completed in commit fd95511: public platform-neutral mvp facade, documented Linu
 **2026-12-18T02:21:04Z**
 
 2026-12-18: GitHub Actions run 50208537669 on macos-14 was cancelled before any step started. A rerun was also cancelled at scheduling. This is an Actions runner or repository policy blocker, not a native build result.
+
+**2026-12-24T02:29:00Z**
+
+2026-12-23: replaced by rr-q1ke, which scopes Android against the spec-first redesign.
