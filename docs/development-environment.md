@@ -13,6 +13,36 @@ Use the pinned devenv environment for development and CI. Commands are also list
 | Python | 3.11 or newer, with PyYAML | or run the validator with `uv run --script` |
 | Colima and Docker CLI | current | for container scenarios (macOS and Linux) |
 
+## Agent worktrees
+
+The primary checkout is reserved for the user. Before changing repository files, an agent
+creates a uniquely named nested checkout with `scripts/agent-worktree create <name>`. The
+helper uses the current `origin/main` ref by default, creates the branch `worktree-<name>`,
+and prints the absolute path under `.claude/worktrees/`. Fetch `origin/main` first if a fresh
+remote base is needed; an explicit existing ref can be passed as the second argument. The
+helper refuses existing names, branches, paths and symlinked worktree containers. It never
+cleans up worktrees or switches the primary checkout.
+
+Alternatively, `scripts/agent-worktree run <name> -- devenv shell -- <agent-command>` creates
+the worktree and launches any agent command inside it. Enter an existing printed path and run
+`scripts/agent-worktree check`; then run `devenv shell` and
+perform ticket, code, test and documentation work there. The check accepts registered nested
+worktrees on topic branches, including existing `.worktrees/` checkouts. Codex can be started
+with `codex --cd <path>`, OpenCode with `opencode <path>`, and Oh My Pi with `omp --cwd <path>`.
+[Claude Code](https://code.claude.com/docs/en/worktrees) also supports
+`claude --worktree <name>`; verify its resulting location with the same check.
+[Oh My Pi](https://github.com/can1357/oh-my-pi/blob/main/docs/context-files.md) discovers the
+repository context and has an explicit option to disable context files. Pass the isolation rule
+and worktree path to delegated agents explicitly, including when a harness does not inherit them.
+The user can inspect an active agent branch from the primary checkout with
+`git switch --detach worktree-<name>`, then return with `git switch main`. Git normally prevents
+checking out the same branch in two worktrees at once.
+
+These repository instructions and checks are not a filesystem sandbox: agents or tools with
+write access can still write to other paths. Use harness or operating-system sandbox controls
+when an enforced boundary is required. Never automatically remove a worktree, even if Git
+reports it clean, because ignored files may contain user data.
+
 ## First setup
 
 ```sh
