@@ -18,6 +18,9 @@ by hand. The source of truth is this folder. `.claude/skills/`, `.opencode/skill
 | [grounded-research](grounded-research/SKILL.md) | Record cited findings in `docs/research`. |
 | [improve-harness](improve-harness/SKILL.md) | Change how agents work in this repository. |
 
+Agents use these skills for repository changes from a nested worktree, as required by
+[AGENTS.md](../AGENTS.md).
+
 To add a skill: make `skills/<name>/SKILL.md` (120 lines at most), add a row here, then
 add a symlink in each discovery folder:
 

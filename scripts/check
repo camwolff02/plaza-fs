@@ -31,6 +31,7 @@ step() {
 }
 
 step text scripts/lint-text
+step worktrees scripts/test-agent-worktree
 step tickets bash -c 'out=$(scripts/tk dep cycle); [ "$out" = "No dependency cycles found" ] || { echo "$out"; exit 1; }'
 step docs uv run --script scripts/okf_validate.py docs/research --strict
 # REQ-PRJ-003

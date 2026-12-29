@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Create and validate nested agent worktrees without changing the primary checkout."""
+import argparse
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+
+def git(*args, cwd=None, check=True):
+    return subprocess.run(
+        ["git", *args], cwd=cwd, check=check, stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE, text=True,
+    )
+
+
+def worktrees():
+    result = subprocess.run(
+        ["git", "worktree", "list", "--porcelain", "-z"],
+        check=True, stdout=subprocess.PIPE,
+    )
+    return [Path(os.fsdecode(item[9:])).resolve() for item in result.stdout.split(b"\0")
+            if item.startswith(b"worktree ")]
+
+
+def create(name, base, primary):
+    if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,63}", name):
+        raise ValueError("name must be 1-64 lowercase letters, digits, dots, underscores or hyphens")
+    branch = f"worktree-{name}"
+    git("check-ref-format", "--branch", branch)
+    if git("show-ref", "--verify", "--quiet", f"refs/heads/{branch}", check=False).returncode == 0:
+        raise ValueError(f"branch already exists: {branch}")
+    if base.startswith("-"):
+        raise ValueError("base must be a Git commit or ref, not an option")
+    commit = git("rev-parse", "--verify", "--end-of-options", f"{base}^{{commit}}").stdout.strip()
+    claude_dir = primary / ".claude"
+    container = claude_dir / "worktrees"
+    if claude_dir.is_symlink() or container.is_symlink():
+        raise ValueError(".claude and .claude/worktrees must not be symlinks")
+    target = container / name
+    if os.path.lexists(target):
+        raise ValueError(f"path already exists: {target}")
+    container.mkdir(parents=True, exist_ok=True)
+    if container.resolve() != container:
+        raise ValueError("worktree directory must be inside the primary checkout")
+    git("worktree", "add", "-b", branch, "--", str(target), commit, cwd=primary)
+    return target
+
+
+def check(primary, registered):
+    current = Path(git("rev-parse", "--show-toplevel").stdout.rstrip("\n")).resolve()
+    if current == primary or not current.is_relative_to(primary) or current not in registered:
+        raise ValueError("agent development requires a registered worktree nested inside the primary checkout")
+    branch = git("branch", "--show-current").stdout.strip()
+    if not branch or branch == "main":
+        raise ValueError("agent development requires a topic branch, not main or a detached HEAD")
+    print(current)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    create_parser = subparsers.add_parser("create", help="create a new nested worktree")
+    create_parser.add_argument("name")
+    create_parser.add_argument("base", nargs="?", default="origin/main")
+    run_parser = subparsers.add_parser("run", help="create a worktree and launch a command there")
+    run_parser.add_argument("--base", default="origin/main")
+    run_parser.add_argument("name")
+    run_parser.add_argument("agent", nargs=argparse.REMAINDER)
+    subparsers.add_parser("check", help="verify the current worktree is nested and isolated")
+    args = parser.parse_args()
+    try:
+        registered = worktrees()
+        if not registered:
+            raise ValueError("no Git worktrees found")
+        if args.command == "create":
+            print(create(args.name, args.base, registered[0]))
+        elif args.command == "run":
+            command = args.agent[1:] if args.agent and args.agent[0] == "--" else args.agent
+            if not command:
+                raise ValueError("run requires a command after --")
+            target = create(args.name, args.base, registered[0])
+            os.chdir(target)
+            os.environ["PWD"] = str(target)
+            print(f"agent-worktree: launching in {target}", file=sys.stderr, flush=True)
+            os.execvp(command[0], command)
+        else:
+            check(registered[0], registered)
+    except (ValueError, OSError, subprocess.CalledProcessError) as error:
+        detail = error.stderr.strip() if isinstance(error, subprocess.CalledProcessError) and error.stderr else str(error)
+        print(f"agent-worktree: {detail}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

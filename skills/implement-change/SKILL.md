@@ -6,16 +6,20 @@ description: Implement one ticket end to end, from claim to merged pull request,
 # Implement a change
 
 Do one ticket at a time. Keep the change under about 400 changed lines. Run every command
-from the repository root. Rules are in [AGENTS.md](../../AGENTS.md); the lifecycle is in
+from the root of your nested agent worktree. Rules are in [AGENTS.md](../../AGENTS.md); the lifecycle is in
 [docs/process/lifecycle.md](../../docs/process/lifecycle.md).
 
 ## Steps
 
-1. **Find the ticket.** `scripts/tk ls | grep -i <word>` and `scripts/board`. If none
-   covers the work, create one: `scripts/tk create "title" -t task -d "..." --acceptance "..."`.
+1. **Inspect and isolate.** Find a ticket read-only with `scripts/tk ls` and `scripts/board`.
+   Before any repository mutation, create a nested worktree with
+   `scripts/agent-worktree create <unique-name>`, enter its printed path, and run
+   `scripts/agent-worktree check`. Do not switch or edit the user's primary checkout.
+   Inside the worktree, if no ticket covers the work, create one: `scripts/tk create "title" -t task -d "..." --acceptance "..."`.
    A ticket spanning several changes becomes an epic with child tickets.
-2. **Claim it.** `scripts/tk start <id>`. Create a topic branch: `git switch -c <type>/<id>-<slug>`.
-   Never commit on `main`.
+2. **Claim it.** `scripts/tk start <id>` in the isolated worktree. The helper creates the
+   `worktree-<name>` topic branch; use an existing nested worktree only after checking it.
+   Never commit on `main` or reuse another agent's worktree without authorization.
 3. **Read what it serves.** `scripts/tk show <id>` lists `reqs:`. Read each requirement in
    `docs/requirements/` and the spec sections that cite it (`grep -rn REQ-XXX-NNN spec docs`).
    If `reqs:` is empty, add the requirement, or write in the ticket why none applies.

@@ -72,6 +72,8 @@ grade by one step at most.
 
 ## Branches and merging
 
+- Agent changes begin in a registered worktree nested in the primary checkout. The user
+  retains the primary checkout; see [development environment](../development-environment.md).
 - One topic branch and one pull request per ticket. Never commit to `main`.
 - The author runs `scripts/check --full` or explains which tier could not run.
 - A reviewer who is not the author runs [review-change](../../skills/review-change/SKILL.md).
