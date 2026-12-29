@@ -80,8 +80,9 @@ jobs:
         working-directory: .
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev
       - run: devenv shell -- npm --prefix apps/plaza-desktop ci --no-audit --no-fund
-      - name: Generate app icons from icon.svg
-        run: devenv shell -- npm --prefix apps/plaza-desktop run icons
+      # verifies REQ-PLT-001
+      - name: Prepare icons through the desktop command
+        run: devenv shell -- npm --prefix apps/plaza-desktop run tauri -- --version
       - run: devenv shell -- npm --prefix apps/plaza-desktop run check
       - run: devenv shell -- npm --prefix apps/plaza-desktop test
       - run: devenv shell -- npm --prefix apps/plaza-desktop run build
