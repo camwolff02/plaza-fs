@@ -32,8 +32,9 @@ settings to prevent merging pull requests when the check fails.
 
 ## Desktop app
 
-The app is in `apps/plaza-desktop` (Tauri 2, Svelte 5, TypeScript). It needs Node 22 or newer
-and npm.
+The app is in `apps/plaza-desktop` (Tauri 2, Svelte 5, TypeScript). `plaza-desktop`
+generates the required icons before starting Tauri. The fast `plaza-check` gate prepares the
+icons through the same command and checks the native desktop build.
 
 ```sh
 cd apps/plaza-desktop && npm ci --no-audit --no-fund && npm run check && npm test
@@ -54,7 +55,7 @@ CI uses Docker directly.
 ## Commands
 
 ```sh
-scripts/check                 # fast gate: text lint, tickets, docs, trace, fmt, clippy, tests
+scripts/check                 # fast gate: text, tickets, docs, trace, fmt, clippy, tests, desktop build
 scripts/check --full          # CI gate: adds Verus proofs, cluster tests, UI checks
 scripts/trace                 # rebuild docs/requirements/trace.md
 cargo verus verify -p plaza-core
