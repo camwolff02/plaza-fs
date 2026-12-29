@@ -76,6 +76,9 @@ grade by one step at most.
 - The author runs `scripts/check --full` or explains which tier could not run.
 - A reviewer who is not the author runs [review-change](../../skills/review-change/SKILL.md).
   The author resolves every finding or answers it in the pull request.
+- The author monitors CI for the current PR head after each push, reports results in the
+  session, and handles failures and stalled jobs as described in
+  [implement-change](../../skills/implement-change/SKILL.md#monitor-pull-request-ci).
 - Merge when review is complete and CI is green.
 
 ## The goal: Plaza built on Plaza

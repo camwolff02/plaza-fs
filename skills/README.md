@@ -8,7 +8,7 @@ by hand. The source of truth is this folder. `.claude/skills/`, `.opencode/skill
 
 | Skill | Use it to |
 |---|---|
-| [implement-change](implement-change/SKILL.md) | Take a ticket to a merged change: trace, gate, evidence, close. |
+| [implement-change](implement-change/SKILL.md) | Take a ticket to a merged change: trace, gate, monitor CI, evidence, close. |
 | [review-change](review-change/SKILL.md) | Review a change with symmetric verdict tables. |
 | [write-proof](write-proof/SKILL.md) | Write and check a Verus proof in `plaza-core`. |
 | [run-cluster-tests](run-cluster-tests/SKILL.md) | Run loopback cluster tests and container scenarios. |

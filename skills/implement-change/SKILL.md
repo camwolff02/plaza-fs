@@ -43,15 +43,58 @@ from the repository root. Rules are in [AGENTS.md](../../AGENTS.md); the lifecyc
 11. **Commit.** One focused commit message that names the ticket id and requirement ids.
     Do not stage files you did not change.
 12. **Open the pull request** against `main`. Put the evidence rows in its description.
+    After every push, follow [Monitor pull request CI](#monitor-pull-request-ci) until
+    the current head has passed its CI and required checks. Do not hand off merely because CI
+    has started or a temporary runner failure occurred.
 13. **Review.** A different agent or person runs [review-change](../review-change/SKILL.md).
     Answer every row: fixed (with the commit) or not a defect (with the reason).
 14. **Close.** After merge and green CI: `scripts/tk close <id>`. An unfinished ticket stays
     open with a note that says what is left.
 
+## Monitor pull request CI
+
+Use the authenticated `gh` CLI from an environment with network access. This is an active
+part of the author's task, including harness and documentation changes. If a script or an
+allowed sub-agent watches for you, the author still owns the result and reports it in the
+current user session. A detached process that cannot notify the session is not completion.
+
+1. After opening a PR and after every subsequent push, record the PR number, URL, and
+   `gh pr view <pr> --json headRefOid,baseRefName,state,mergeStateStatus,reviewDecision`.
+   Watch the current head, not an earlier passing commit. Poll at intervals of about 30 seconds:
+   `gh pr checks <pr> --json name,bucket,state,startedAt,completedAt,link`, and use
+   `gh pr checks <pr> --required --json name,bucket,state,startedAt,completedAt,link`
+   to identify required checks. Inspect all CI jobs, including non-required jobs. JSON mode can succeed even when a check failed; inspect each bucket and the head explicitly.
+   An empty or missing required check is pending, not a pass. Re-read the head before reporting
+   success, and restart observation if it changed. Check all required contexts against branch
+   protection or GitHub's merge status; do not infer success from a partial list.
+2. Keep the user informed in the session while checks run. As soon as all CI and required checks
+   on the current head pass, say so in the session, cite the PR or run, and continue independent
+   review and merge steps. If review, branch protection, or a later push changes the result,
+   report that state accurately. A pending, cancelled, skipped, missing, or stale check is not
+   evidence that the requested checks passed.
+3. Inspect any CI failure immediately, including failures in non-required jobs. `gh run view <run-id> --job <job-id> --log-failed` shows
+   completed failures; if the run is still active, use `gh api` for that job's logs and check-run
+   annotations. Fix defects within the ticket, rerun appropriate local checks in `devenv`, push,
+   and resume monitoring the new head. Do not weaken tests, proofs, required checks, or branch
+   protection to obtain a green result.
+4. Investigate a queued job or a job without observable step progress after 10 minutes, then
+   inspect again at least every 10 minutes while it remains pending. Use the job details and
+   annotations to distinguish slow work, a blocked dependency, and unavailable runners; elapsed
+   time alone is not proof of a hang. A running compilation or proof may legitimately take
+   longer. Report the evidence and what is being done in the session.
+5. For a confirmed transient infrastructure failure, retry the affected job or failed jobs,
+   preserving the same commit and checks, and watch the retry. If it recurs, investigate available
+   runner capacity, configuration, and permissions; implement and push an authorized fix when
+   possible. Do not repeatedly rerun without new evidence or silently wait forever. If an external
+   service, unavailable access, or an independent review genuinely blocks progress, report the
+   exact job, observed error, attempted remedies, and next action; leave the ticket open. Do not
+   claim the PR or task complete while required checks remain unresolved.
+
 ## Done looks like
 
 - `scripts/check` output quoted, and `--full` quoted where it applies.
 - `scripts/trace --check` passes.
+- The current PR head passed CI and all required checks, and the result was reported in the session.
 - Every requirement in `reqs:` has an evidence row or a `NOT VERIFIED` line.
 - No em dash, no new dependency without a decision line, no defect fixed outside the ticket.
 - The ticket has notes, and is closed only after merge.
