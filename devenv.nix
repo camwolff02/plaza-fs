@@ -13,12 +13,12 @@ let
 in
 {
   languages = {
-    rust.enable = true;
+    rust = { enable = true; toolchainFile = ./rust-toolchain.toml; };
     javascript = { enable = true; package = pkgs.nodejs_22; npm.enable = true; };
     nix.enable = true;
   };
 
-  packages = [ pkgs.cargo-tauri pkgs.pkg-config pkgs.uv pkgs.actionlint ]
+  packages = [ pkgs.cargo-tauri pkgs.pkg-config pkgs.uv pkgs.actionlint pkgs.curl pkgs.unzip ]
     ++ lib.optionals pkgs.stdenv.isLinux linuxRuntimeLibraries;
 
   env.LD_LIBRARY_PATH = lib.optionalString pkgs.stdenv.isLinux (
