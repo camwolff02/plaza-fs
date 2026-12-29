@@ -39,3 +39,7 @@ Use devenv rust-overlay pinned in devenv.lock to supply the exact rust-toolchain
 - devenv shell -- actionlint -color: passed for the updated CI workflow.
 - GitHub main branch protection now requires all seven CI job contexts, including for administrators.
 - CI and independent review remain pending on the pull request.
+
+**2026-12-29T01:41:29Z**
+
+CI follow-up: add curl and unzip from the pinned nixpkgs input so Verus setup does not execute host utilities with the devenv library path. CI reproduced a host curl and Nix glibc incompatibility; these tools are needed to fetch and unpack the existing pinned Verus release.
