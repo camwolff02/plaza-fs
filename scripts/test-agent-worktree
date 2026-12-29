@@ -41,7 +41,7 @@ fi
 if (cd "$primary" && "$script_dir/agent-worktree" create ../escape >/dev/null 2>&1); then
     echo 'test-agent-worktree: unsafe name was accepted' >&2; exit 1
 fi
-(cd "$primary" && "$script_dir/agent-worktree" run launch -- python3 -c     'from pathlib import Path; Path("launched").write_text(str(Path.cwd()))')
+(cd "$primary" && "$script_dir/agent-worktree" run launch -- python3 -c     'import os; from pathlib import Path; assert os.environ["PWD"] == os.getcwd(); Path("launched").write_text(str(Path.cwd()))')
 [ "$(cat "$primary/.claude/worktrees/launch/launched")" = "$primary/.claude/worktrees/launch" ]
 if (cd "$primary" && "$script_dir/agent-worktree" run empty >/dev/null 2>&1); then
     echo 'test-agent-worktree: run without a command was accepted' >&2; exit 1

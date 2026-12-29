@@ -83,6 +83,7 @@ def main():
                 raise ValueError("run requires a command after --")
             target = create(args.name, args.base, registered[0])
             os.chdir(target)
+            os.environ["PWD"] = str(target)
             print(f"agent-worktree: launching in {target}", file=sys.stderr, flush=True)
             os.execvp(command[0], command)
         else:
