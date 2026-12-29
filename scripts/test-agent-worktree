@@ -9,10 +9,13 @@ trap 'rm -rf "$test_root"' EXIT
 git init --bare -q "$test_root/origin.git"
 git init -q -b main "$test_root/primary checkout"
 primary="$test_root/primary checkout"
-git -C "$primary" -c user.name=Test -c user.email=test@example.invalid commit -q --allow-empty -m initial
+cp "$script_dir/../.gitignore" "$primary/.gitignore"
+git -C "$primary" add .gitignore
+git -C "$primary" -c user.name=Test -c user.email=test@example.invalid commit -q -m initial
 git -C "$primary" remote add origin "$test_root/origin.git"
 git -C "$primary" push -q -u origin main
 printf 'user data\n' > "$primary/user-file"
+before_status="$(git -C "$primary" status --porcelain)"
 
 if (cd "$primary" && "$script_dir/agent-worktree" check >/dev/null 2>&1); then
     echo 'test-agent-worktree: primary checkout was accepted' >&2; exit 1
@@ -23,6 +26,8 @@ created="$(cd "$primary" && "$script_dir/agent-worktree" create example)"
 (cd "$created" && "$script_dir/agent-worktree" check >/dev/null)
 [ "$(git -C "$primary" branch --show-current)" = main ]
 [ "$(cat "$primary/user-file")" = 'user data' ]
+[ "$(git -C "$primary" status --porcelain)" = "$before_status" ]
+git -C "$primary" check-ignore -q .claude/worktrees/example
 
 # The user can inspect the active branch without taking it from the agent.
 git -C "$primary" switch -q --detach worktree-example
