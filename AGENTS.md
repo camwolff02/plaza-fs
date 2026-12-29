@@ -10,6 +10,22 @@ This file is the guide for every contributor: any coding agent in any harness, a
 model size, and humans. `CLAUDE.md` and other harness files only point here. Everything
 you need is in this repository, as plain markdown and scripts.
 
+## Agent worktree boundary
+
+The primary checkout belongs to the user. Every agent, regardless of harness, must work in a
+registered Git worktree nested inside that checkout before making any repository change,
+including creating or updating tickets, generating files, or running setup. Read-only inspection
+of the primary checkout is allowed. Creating a worktree and updating Git's shared metadata for
+that bootstrap are allowed; do not edit, switch branches in, clean, or reset the primary checkout.
+
+For a new task, first create a unique worktree with `scripts/agent-worktree create <name>`;
+the command prints its path. Run `scripts/agent-worktree check` from that path before making
+changes, then use `devenv shell` there for development and checks. Existing registered nested
+worktrees are valid. Never reuse, remove, or clean a worktree or branch without checking its
+contents and the user's authorization. If isolation is unavailable, report the blocker instead
+of developing in the primary checkout. Pass this boundary explicitly to every delegated agent,
+and give concurrent writers separate worktrees. A user can inspect any checkout themselves.
+
 ## The five rules
 
 1. **Run the gate before you say anything is done.** `scripts/check` (fast) or
@@ -63,7 +79,8 @@ pins Rust, and `scripts/setup` fetches the pinned Verus release into `.tools/`.
 
 Follow [skills/implement-change/SKILL.md](skills/implement-change/SKILL.md). In short:
 
-1. Find or create the ticket; `scripts/tk start <id>`.
+1. Find the ticket read-only, then create or enter a nested worktree and run
+   `scripts/agent-worktree check`. Create or start the ticket inside that worktree.
 2. Read the requirements it serves and the spec sections they cite.
 3. Change spec, then code, then tests; cite the requirement IDs.
 4. `scripts/check`; fix until green; `scripts/trace`.

@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
+# Exercise worktree isolation in disposable Git repositories.
+set -euo pipefail
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+script_dir="$(cd "$(dirname "$0")" && pwd -P)"
+test_root="$(mktemp -d)"
+trap 'rm -rf "$test_root"' EXIT
+
+git init --bare -q "$test_root/origin.git"
+git init -q -b main "$test_root/primary checkout"
+primary="$test_root/primary checkout"
+cp "$script_dir/../.gitignore" "$primary/.gitignore"
+git -C "$primary" add .gitignore
+git -C "$primary" -c user.name=Test -c user.email=test@example.invalid commit -q -m initial
+git -C "$primary" remote add origin "$test_root/origin.git"
+git -C "$primary" push -q -u origin main
+printf 'user data\n' > "$primary/user-file"
+before_status="$(git -C "$primary" status --porcelain)"
+
+if (cd "$primary" && "$script_dir/agent-worktree" check >/dev/null 2>&1); then
+    echo 'test-agent-worktree: primary checkout was accepted' >&2; exit 1
+fi
+created="$(cd "$primary" && "$script_dir/agent-worktree" create example)"
+[ "$created" = "$primary/.claude/worktrees/example" ]
+[ "$(git -C "$created" branch --show-current)" = worktree-example ]
+(cd "$created" && "$script_dir/agent-worktree" check >/dev/null)
+[ "$(git -C "$primary" branch --show-current)" = main ]
+[ "$(cat "$primary/user-file")" = 'user data' ]
+[ "$(git -C "$primary" status --porcelain)" = "$before_status" ]
+git -C "$primary" check-ignore -q .claude/worktrees/example
+
+# The user can inspect the active branch without taking it from the agent.
+git -C "$primary" switch -q --detach worktree-example
+git -C "$primary" switch -q main
+[ "$(cat "$primary/user-file")" = 'user data' ]
+
+if (cd "$primary" && "$script_dir/agent-worktree" create example >/dev/null 2>&1); then
+    echo 'test-agent-worktree: duplicate branch or path was accepted' >&2; exit 1
+fi
+if (cd "$primary" && "$script_dir/agent-worktree" create ../escape >/dev/null 2>&1); then
+    echo 'test-agent-worktree: unsafe name was accepted' >&2; exit 1
+fi
+(cd "$primary" && "$script_dir/agent-worktree" run launch -- python3 -c     'import os; from pathlib import Path; assert os.environ["PWD"] == os.getcwd(); Path("launched").write_text(str(Path.cwd()))')
+[ "$(cat "$primary/.claude/worktrees/launch/launched")" = "$primary/.claude/worktrees/launch" ]
+if (cd "$primary" && "$script_dir/agent-worktree" run empty >/dev/null 2>&1); then
+    echo 'test-agent-worktree: run without a command was accepted' >&2; exit 1
+fi
+[ ! -e "$primary/.claude/worktrees/empty" ]
+git -C "$primary" branch worktree-taken
+if (cd "$primary" && "$script_dir/agent-worktree" create taken >/dev/null 2>&1); then
+    echo 'test-agent-worktree: existing branch was accepted' >&2; exit 1
+fi
+if (cd "$primary" && "$script_dir/agent-worktree" create missing missing-ref >/dev/null 2>&1); then
+    echo 'test-agent-worktree: missing base was accepted' >&2; exit 1
+fi
+mkdir -p "$primary/.claude/worktrees/occupied"
+if (cd "$primary" && "$script_dir/agent-worktree" create occupied >/dev/null 2>&1); then
+    echo 'test-agent-worktree: existing path was accepted' >&2; exit 1
+fi
+git -C "$primary" worktree add -q -b outside "$test_root/outside" main
+if (cd "$test_root/outside" && "$script_dir/agent-worktree" check >/dev/null 2>&1); then
+    echo 'test-agent-worktree: external worktree was accepted' >&2; exit 1
+fi
+git init -q -b main "$test_root/symlink-checkout"
+git -C "$test_root/symlink-checkout" -c user.name=Test -c user.email=test@example.invalid commit -q --allow-empty -m initial
+mkdir -p "$test_root/symlink-checkout/.claude" "$test_root/elsewhere"
+ln -s "$test_root/elsewhere" "$test_root/symlink-checkout/.claude/worktrees"
+if (cd "$test_root/symlink-checkout" && "$script_dir/agent-worktree" create link main >/dev/null 2>&1); then
+    echo 'test-agent-worktree: symlinked worktree container was accepted' >&2; exit 1
+fi
+printf 'test-agent-worktree: all checks passed\n'
