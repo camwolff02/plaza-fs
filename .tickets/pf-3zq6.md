@@ -17,3 +17,9 @@ Define the boundary between local search, explicit friend index advertisements, 
 
 A cited research finding selects a privacy model and says whether an index-advertisement protocol is warranted.
 
+
+## Notes
+
+**2026-12-29T23:27:28Z**
+
+Gossip-based global discovery is tracked in dc-wqqo (iroh-gossip, https://github.com/n0-computer/iroh-gossip). Its topic-id metadata leakage is a question for this privacy model.
