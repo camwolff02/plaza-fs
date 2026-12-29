@@ -13,7 +13,7 @@ let
 in
 {
   languages = {
-    rust.enable = true;
+    rust = { enable = true; toolchainFile = ./rust-toolchain.toml; };
     javascript = { enable = true; package = pkgs.nodejs_22; npm.enable = true; };
     nix.enable = true;
   };

@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Development environment
 
-Plaza builds with plain tools. Nix is optional. Commands are the ones in [AGENTS.md](../AGENTS.md).
+Use the pinned devenv environment for development and CI. Commands are also listed in [AGENTS.md](../AGENTS.md).
 
 ## What you need
 
@@ -16,17 +16,19 @@ Plaza builds with plain tools. Nix is optional. Commands are the ones in [AGENTS
 ## First setup
 
 ```sh
-scripts/setup     # Rust toolchain, Verus into .tools/, UI dependencies; prints what it did
-scripts/check     # fast gate; must pass on a clean checkout
+devenv shell -- plaza-setup  # Verus into .tools/ and UI dependencies
+devenv shell -- plaza-check  # fast gate; must pass on a clean checkout
 ```
 
 `scripts/setup` writes `.tools/env.sh`; `scripts/check` loads it. `.tools/` is not committed.
 If a step cannot run on your machine, say which one when you report.
 
-## Optional: devenv
+## devenv and CI
 
-`devenv shell` provides Rust, Node 22 and the Tauri libraries on Linux. It is a
-convenience. The repository does not require it, and nothing in CI depends on it.
+`devenv shell` provides the Rust toolchain pinned in `rust-toolchain.toml`, Node 22,
+and the Tauri libraries on Linux. GitHub Actions runs the same `plaza-check` command
+inside devenv. Require the `Lint, docs and trace` status in the main branch protection
+settings to prevent merging pull requests when the check fails.
 
 ## Desktop app
 
