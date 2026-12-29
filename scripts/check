@@ -38,10 +38,12 @@ step trace python3 scripts/trace --check
 step fmt cargo fmt --all --check
 step clippy cargo clippy --locked --workspace --all-targets -- -D warnings
 step test cargo test --locked --workspace --exclude plaza-testkit
+# REQ-PLT-001
+# verifies REQ-PLT-001
+step desktop bash -c 'npm --prefix apps/plaza-desktop ci --no-audit --no-fund && npm --prefix apps/plaza-desktop run tauri -- --version && cargo check --locked --manifest-path apps/plaza-desktop/src-tauri/Cargo.toml'
 if [ "$full" = 1 ]; then
     step verus cargo verus verify -p plaza-core
     step cluster cargo test --locked -p plaza-testkit -- --test-threads 2
-    step ui bash -c 'cd apps/plaza-desktop && npm ci --no-audit --no-fund && npm run icons && npm run check && npm test && npm run build'
-    step desktop cargo check --locked --manifest-path apps/plaza-desktop/src-tauri/Cargo.toml
+    step ui bash -c 'cd apps/plaza-desktop && npm run check && npm test && npm run build'
 fi
 echo "check: all steps passed (tier: $([ "$full" = 1 ] && echo full || echo fast))"
