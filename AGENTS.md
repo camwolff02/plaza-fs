@@ -84,7 +84,8 @@ Follow [skills/implement-change/SKILL.md](skills/implement-change/SKILL.md). In 
 2. Read the requirements it serves and the spec sections they cite.
 3. Change spec, then code, then tests; cite the requirement IDs.
 4. `scripts/check`; fix until green; `scripts/trace`.
-5. Commit on a topic branch, never on `main`. Open a pull request.
+5. Commit on a topic branch, never on `main`. Open a pull request. Monitor its required CI
+   checks after every push, report their result in the session, and fix failures or stuck jobs.
 6. A different agent or person reviews it with [skills/review-change](skills/review-change/SKILL.md).
    The author resolves every finding. CI must be green. Then merge.
 
