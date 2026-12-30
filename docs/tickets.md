@@ -45,7 +45,7 @@ cycles; `scripts/check` runs it.
 2. `scripts/tk start <id>`.
 3. Do the work with [implement-change](../skills/implement-change/SKILL.md). Keep the gate green.
 4. `scripts/tk add-note <id> "what landed"`.
-5. `scripts/tk close <id>` when the pull request is merged. Never hand-edit a closed ticket.
+5. `scripts/tk close <id>` in the next change after the pull request merges. Never hand-edit a closed ticket.
 
 ## Queries
 

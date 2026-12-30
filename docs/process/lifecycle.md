@@ -82,7 +82,7 @@ grade by one step at most.
 - The author monitors CI for the current PR head after each push, reports results in the
   session, and handles failures and stalled jobs as described in
   [implement-change](../../skills/implement-change/SKILL.md#monitor-pull-request-ci).
-- When every finding is answered and CI is green, the author agent merges.
+- When every finding is answered and CI is green on the current head, the author agent merges.
 
 ## The goal: Plaza built on Plaza
 

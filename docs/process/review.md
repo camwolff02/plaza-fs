@@ -46,14 +46,20 @@ and in whatever harness.
 
 - **Fresh context.** The reviewer is a new agent session or subagent that did not write or
   edit the change and has not seen the author's conversation. Its brief names the branch or
-  pull request and this method, and nothing else: not the author's summary, reasoning or
-  expected verdicts. A person may review instead of an agent.
+  pull request, this method, and the worktree boundary in [AGENTS.md](../../AGENTS.md): the
+  reviewer works read-only, in its own nested worktree or an exported copy. It carries none
+  of the author's summary, reasoning or expected verdicts. A person's review may be added; it
+  does not replace the agent review. A run that does not return the three tables is not a
+  round; run it again.
 - **Adversarial.** The reviewer's job is to find defects, not to approve. It runs
   [review-change](../../skills/review-change/SKILL.md) in full, including the gate and a
   planted bug for new tests.
-- **One round.** The author answers every row: fixed (with the commit), or not a defect
-  (with the reason). The answers go in the pull request next to the tables. No second
+- **One round.** The author answers every `DEFECT`, `UNTRACED` and `VIOLATES` row and every
+  other finding: fixed (with the commit), or not a defect (with the reason). The answers go in the pull request next to the tables. No second
   review round is run on the fixes; the author's own gate run and CI cover them.
 - **Then merge.** When every row is answered and CI on the current head is green, the
   author agent merges the pull request itself (`gh pr merge <pr> --squash`), then closes the
-  ticket. An agent that cannot reach GitHub hands the merge command to the user.
+  ticket in its next change. An agent that cannot reach GitHub records the tables and its
+  answers in the ticket (`scripts/tk add-note`), hands the user the text to post with
+  `gh pr comment <pr> --body-file <file>`, and hands over
+  `gh pr checks <pr> --required && gh pr merge <pr> --squash`, saying that it did not see CI.
