@@ -29,6 +29,13 @@
 - Verify: test
 - Status: implemented
 
+## REQ-PLT-002: Release binaries
+- Statement: A pushed version tag produces a draft release with the plaza and plazad binaries for Linux x86_64, Linux aarch64 and macOS arm64, the desktop app as .deb, .AppImage and .dmg, and a SHA-256 checksum for each file; the binaries report the tag's version.
+- Source: Project owner, 2026-12-29 (end users install from release binaries; CLI binaries plus desktop bundles). The targets, the formats, the checksums and the version check are design choices (ticket fdo-hsqu).
+- Durability: accepted
+- Verify: test
+- Status: implemented
+
 ## REQ-PRF-001: Reuse local blocks
 - Statement: A renamed or copied file is assembled from local blocks with matching hashes instead of being downloaded.
 - Source: Syncthing copier; docs/research/performance-delta-transfer.md.
