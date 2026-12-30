@@ -11,7 +11,7 @@ tags: [idea, mobile, release]
 ---
 # Side-loadable iOS and Android builds with the full desktop experience
 
-Project owner, 2026-12-29: eventually publish side-loadable iOS and Android binaries with the full desktop experience. Related: rr-q1ke (Android support), dc-wqqo and release workflow.
+Project owner, 2026-12-29: eventually publish side-loadable iOS and Android binaries with the full desktop experience. Related: rr-q1ke (Android support) and fdo-hsqu (release workflow).
 
 ## Acceptance Criteria
 

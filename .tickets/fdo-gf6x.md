@@ -33,3 +33,17 @@ A debug build answers a preflight from http://localhost:1420; a release build do
 | REQ-UI-001 | devenv shell -- plaza-check (TMPDIR=/private/tmp/claude-502) | text, worktrees, tickets, docs, trace, fmt, clippy, desktop ok; test ok except plaza-net discovery | this commit | author (low) |
 NOT VERIFIED: REQ-UI-001: plaza-desktop was not launched; the sandbox cannot open a GUI. The owner reruns plaza-desktop after merge.
 Skipped: plaza-net --test discovery fails in the agent sandbox because Net::bind cannot open UDP sockets; this change does not touch plaza-net, CI runs it.
+
+**2026-12-30T00:40:06Z**
+
+Review answers (fresh-context adversarial review, 1 round).
+## Decisions
+| Choice | Options | Reason | Req |
+| Split the check into origin_allowed(origin, dev) and test both dev values in one debug run | (a) pure function; (b) a CI step that runs the test with --release | (a) the gate catches a removed debug gate and a wrong port without a second build | REQ-API-002 |
+| Land the fdo-yx96 epic plan (fdo-5mq8, fdo-bb26, fdo-f3iu, fdo-hsqu, fdo-sw6l, rr-q1ke note) with its first child | (a) here; (b) a separate ticket PR | the plan is ticket text only, and each child names this epic | - |
+## Evidence
+Correction: the earlier plaza-check row stopped at plaza-net discovery (set -e), so plaza-node tests and the desktop step did not run in it. Replaced by:
+| REQ-API-002 | cargo test --locked -p plaza-node --lib -- origin cors (devenv) | 2 passed; planted bugs (debug gate removed; DEV_ORIGIN port 1430) each fail dev_origin_is_allowed_only_in_dev_builds | this commit | author (low) |
+| REQ-API-002 | cargo test --locked --release -p plaza-node --lib -- origin cors | 2 passed: a release build refuses http://localhost:1420 | this commit | author (low) |
+| REQ-UI-001 | cargo test --locked --workspace --exclude plaza-testkit --exclude plaza-net | every binary ok, exit 0 | this commit | author (low) |
+| REQ-UI-001 | scripts/check --skip test (devenv) | text, worktrees, tickets, docs, trace, fmt, clippy, desktop ok | this commit | author (low) |
