@@ -10,7 +10,12 @@ costs you less will win too often, so every verdict here costs the same.
 
 ## Rules
 
-- **You must not be the author.** If you wrote or edited the change, stop and ask for another reviewer.
+- **You must not be the author, and you start fresh.** If you wrote or edited the change, or
+  you hold the author's conversation, stop and ask for a fresh reviewer. Read the diff and the
+  trace sources, not the author's explanation.
+- **You are adversarial.** Look for defects. This is the only review round
+  ([one round, then merge](../../docs/process/review.md#one-round-then-merge)), so report
+  everything now.
 - Table **every** item, not only failures.
 - Every row has one verdict, one sentence of reason and one citation, whichever verdict.
 - There is no middle verdict. Do not write "partially" or "mostly".
@@ -43,8 +48,8 @@ costs you less will win too often, so every verdict here costs the same.
    the code under test and confirm the check fails. Restore it (`git checkout -- <file>`).
 8. **Distribution line:** `Distribution: 7 TRACED, 1 UNTRACED; 9 HOLDS, 0 DEFECT; 12 COMPLIES, 0 VIOLATES`.
 9. **Write the result** in the pull request: the three tables, the gate output, the distribution line.
-10. **Confirm answers.** The author answers every row (fixed with a commit, or not a defect
-    with a reason). You, or a second reviewer, confirm each answer.
+10. **Hand back.** End with the blocking findings (each `DEFECT`, `UNTRACED` or `VIOLATES`
+    row) and the non-blocking notes. The author answers every row; there is no second round.
 
 ## Done looks like
 
