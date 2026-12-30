@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! `plaza`: operates a local node through its Control API, and operators and releases
-//! with local keys.
+//! `plaza`: operates a local node through its Control API, or a remote node over fleet
+//! with `--remote`, and operators and releases with local keys.
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -30,8 +30,30 @@ struct Cli {
     /// Print JSON instead of text.
     #[arg(long, global = true)]
     json: bool,
+    /// Run the command on this remote node, by device id, as a fleet operator.
+    #[arg(long, global = true, value_name = "DEVICE")]
+    remote: Option<String>,
+    #[command(flatten)]
+    dial: Dial,
     #[command(subcommand)]
     command: Command,
+}
+
+/// How an operator reaches a remote node, for `fleet` and `--remote`.
+#[derive(clap::Args)]
+struct Dial {
+    /// The directory with the operator keys.
+    #[arg(long, env = "PLAZA_OPERATOR")]
+    operator: Option<PathBuf>,
+    /// The remote node's address; repeatable.
+    #[arg(long = "addr")]
+    addresses: Vec<String>,
+    /// A relay URL to use; none by default.
+    #[arg(long)]
+    relay: Option<String>,
+    /// Look the node up on the local network.
+    #[arg(long)]
+    lan: bool,
 }
 
 #[derive(Subcommand)]
@@ -129,7 +151,8 @@ enum Command {
     /// Ask the node to stop.
     Shutdown,
     /// Administer remote nodes as an operator.
-    Fleet(FleetArgs),
+    #[command(subcommand)]
+    Fleet(FleetCommand),
     /// Make or use release signing keys.
     #[command(subcommand)]
     Release(Release),
@@ -207,24 +230,6 @@ enum Devices {
         #[arg(long, default_value = "")]
         name: String,
     },
-}
-
-#[derive(clap::Args)]
-struct FleetArgs {
-    /// The directory with the operator keys.
-    #[arg(long, env = "PLAZA_OPERATOR")]
-    operator: PathBuf,
-    /// The node's address; repeatable.
-    #[arg(long = "addr", global = true)]
-    addresses: Vec<String>,
-    /// A relay URL to use; none by default.
-    #[arg(long, global = true)]
-    relay: Option<String>,
-    /// Look the node up on the local network.
-    #[arg(long, global = true)]
-    lan: bool,
-    #[command(subcommand)]
-    command: FleetCommand,
 }
 
 #[derive(Subcommand)]
@@ -330,6 +335,9 @@ async fn main() -> ExitCode {
 async fn run(cli: Cli) -> Res {
     let json = cli.json;
     match cli.command {
+        Command::Release(_) | Command::Operator(_) | Command::Fleet(_) if cli.remote.is_some() => {
+            return Err("this command runs on this machine and does not take --remote".into());
+        }
         Command::Release(r) => return release(r, json),
         Command::Operator(Operator::Init { dir }) => {
             let op = OperatorIdentity::load_or_create(&dir)?;
@@ -338,7 +346,7 @@ async fn run(cli: Cli) -> Res {
                 json,
             )?);
         }
-        Command::Fleet(f) => return fleet(f, json).await,
+        Command::Fleet(f) => return fleet(&cli.dial, f, json).await,
         Command::Status
         | Command::Folders(_)
         | Command::Share { .. }
@@ -354,10 +362,19 @@ async fn run(cli: Cli) -> Res {
         | Command::Telemetry
         | Command::Shutdown => {}
     }
-    let state = cli.state.ok_or("--state or PLAZA_STATE is required")?;
-    let c = ControlClient::from_state(&state)?;
+    let remote = cli.remote.is_some();
+    let c = match &cli.remote {
+        Some(device) => remote_client(&cli.dial, device).await?,
+        None => ControlClient::from_state(&cli.state.ok_or("--state or PLAZA_STATE is required")?)?,
+    };
+    let done = command(&c, cli.command, remote, json).await;
+    c.close().await;
+    done
+}
+
+async fn command(c: &ControlClient, command: Command, remote: bool, json: bool) -> Res {
     let out = |v: Value| print(&v, json);
-    match cli.command {
+    match command {
         Command::Status => out(c.json(Method::GET, "/v1/system", None).await?)?,
         Command::Folders(Folders::List) => out(c.json(Method::GET, "/v1/folders", None).await?)?,
         Command::Folders(Folders::Show { folder }) => {
@@ -371,7 +388,7 @@ async fn run(cli: Cli) -> Res {
             kind,
             write_mode,
         }) => {
-            let path = std::path::absolute(&path)?;
+            let path = node_path(path, remote)?;
             let body =
                 json!({ "label": label, "path": path, "kind": kind, "write_mode": write_mode });
             out(c.json(Method::POST, "/v1/folders", Some(&body)).await?)?;
@@ -420,7 +437,7 @@ async fn run(cli: Cli) -> Res {
             path: Some(path),
             kind,
         } => {
-            let path = std::path::absolute(&path)?;
+            let path = node_path(path, remote)?;
             let body = json!({ "invitation": invitation, "path": path, "kind": kind });
             out(c.json(Method::POST, "/v1/join", Some(&body)).await?)?;
         }
@@ -457,7 +474,7 @@ async fn run(cli: Cli) -> Res {
             )
             .await?;
         }
-        Command::Lease(l) => lease(&c, l, json).await?,
+        Command::Lease(l) => lease(c, l, json).await?,
         Command::Devices(Devices::List) => out(c.json(Method::GET, "/v1/devices", None).await?)?,
         Command::Devices(Devices::Add {
             id,
@@ -479,7 +496,7 @@ async fn run(cli: Cli) -> Res {
                 .json(Method::POST, "/v1/devices/link", Some(&body))
                 .await?)?;
         }
-        Command::Events { since, follow } => events(&c, since, follow, json).await?,
+        Command::Events { since, follow } => events(c, since, follow, json).await?,
         Command::Telemetry => out(c.json(Method::GET, "/v1/telemetry", None).await?)?,
         Command::Shutdown => {
             c.json(Method::POST, "/v1/shutdown", None).await?;
@@ -543,17 +560,45 @@ async fn events(c: &ControlClient, mut since: u64, follow: bool, json: bool) -> 
     }
 }
 
-// REQ-FLT-001, REQ-FLT-002
-async fn fleet(f: FleetArgs, json: bool) -> Res {
-    let op = OperatorIdentity::load_or_create(&f.operator)?;
-    let relay = f
-        .relay
-        .map_or(RelayChoice::Disabled, |u| RelayChoice::Custom(vec![u]));
+fn node_path(path: PathBuf, remote: bool) -> Result<PathBuf, std::io::Error> {
+    if remote {
+        Ok(path)
+    } else {
+        std::path::absolute(&path)
+    }
+}
+
+async fn dial(d: &Dial) -> Result<(OperatorIdentity, Net), Box<dyn std::error::Error>> {
+    let operator = d
+        .operator
+        .as_ref()
+        .ok_or("--operator or PLAZA_OPERATOR is required")?;
+    let op = OperatorIdentity::load_or_create(operator)?;
     let mut cfg = NetConfig::new(op.device.clone());
-    cfg.relay = relay;
-    cfg.local_discovery = f.lan;
+    cfg.relay = d
+        .relay
+        .clone()
+        .map_or(RelayChoice::Disabled, |u| RelayChoice::Custom(vec![u]));
+    cfg.local_discovery = d.lan;
     let net = Net::bind(cfg).await?;
-    let (device, request) = match f.command {
+    Ok((op, net))
+}
+
+// REQ-FLT-005
+async fn remote_client(
+    d: &Dial,
+    device: &str,
+) -> Result<ControlClient, Box<dyn std::error::Error>> {
+    let device: DeviceId = device.parse()?;
+    let (op, net) = dial(d).await?;
+    let fleet = FleetClient::connect(&net, device, &d.addresses, &op).await?;
+    Ok(ControlClient::remote(net, fleet))
+}
+
+// REQ-FLT-001, REQ-FLT-002
+async fn fleet(d: &Dial, command: FleetCommand, json: bool) -> Res {
+    let (op, net) = dial(d).await?;
+    let (device, request) = match command {
         FleetCommand::Status { device } => (device, Op::Status(v1::StatusQuery {})),
         FleetCommand::Telemetry { device, since, max } => (
             device,
@@ -586,7 +631,7 @@ async fn fleet(f: FleetArgs, json: bool) -> Res {
         }
     };
     let device: DeviceId = device.parse()?;
-    let mut client = FleetClient::connect(&net, device, &f.addresses, &op).await?;
+    let mut client = FleetClient::connect(&net, device, &d.addresses, &op).await?;
     let answer = client.call(request).await;
     client.close();
     net.close().await;
@@ -633,5 +678,44 @@ fn existing(path: &Path) -> Result<PathBuf, String> {
         Ok(path.to_path_buf())
     } else {
         Err(format!("{} does not exist", path.display()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::CommandFactory;
+
+    // verifies REQ-FLT-005
+    #[test]
+    fn remote_and_dial_options_parse_for_any_command() {
+        Cli::command().debug_assert();
+        let device = DeviceId::new([7; 32]).to_string();
+        let cli = Cli::try_parse_from([
+            "plaza",
+            "--remote",
+            &device,
+            "--addr",
+            "127.0.0.1:1",
+            "folders",
+            "list",
+        ])
+        .unwrap();
+        assert_eq!(cli.remote.as_deref(), Some(device.as_str()));
+        assert_eq!(cli.dial.addresses, ["127.0.0.1:1"]);
+        let later = Cli::try_parse_from(["plaza", "status", "--remote", &device]).unwrap();
+        assert!(later.remote.is_some());
+    }
+
+    // verifies REQ-FLT-005
+    #[tokio::test]
+    async fn local_only_commands_refuse_remote() {
+        let device = DeviceId::new([7; 32]).to_string();
+        let cli = Cli::try_parse_from([
+            "plaza", "--remote", &device, "release", "keygen", "--out", "k",
+        ])
+        .unwrap();
+        let err = run(cli).await.unwrap_err();
+        assert!(err.to_string().contains("--remote"), "{err}");
     }
 }

@@ -61,6 +61,7 @@ plaza-store = { path = "crates/plaza-store" }
 plaza-sync = { path = "crates/plaza-sync" }
 plaza-net = { path = "crates/plaza-net" }
 plaza-node = { path = "crates/plaza-node" }
+plaza-cli = { path = "crates/plaza-cli" }
 
 vstd = "=0.0.0-2026-12-20-0236"
 

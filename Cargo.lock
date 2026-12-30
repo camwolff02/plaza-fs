@@ -2846,6 +2846,7 @@ name = "plaza-testkit"
 version = "0.1.0"
 dependencies = [
  "data-encoding",
+ "plaza-cli",
  "plaza-core",
  "plaza-net",
  "plaza-node",
