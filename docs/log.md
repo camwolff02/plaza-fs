@@ -3,6 +3,12 @@
 
 Newest first. Entries before 2026-12-22 describe the prototype.
 
+## 2026-12-29
+
+- **Creation**: Added the cited finding on where Plaza aligns with and diverges from
+  Syncthing, including the Syncthing features Plaza does not plan to adopt, for ticket
+  `dc-p1wi`.
+
 ## 2026-12-22 (MVP refactor)
 
 - **Refactor**: The repository was rebuilt as a spec-first MVP: `spec/`, a Rust workspace in
