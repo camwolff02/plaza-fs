@@ -86,8 +86,11 @@ Follow [skills/implement-change/SKILL.md](skills/implement-change/SKILL.md). In 
 4. `scripts/check`; fix until green; `scripts/trace`.
 5. Commit on a topic branch, never on `main`. Open a pull request. Monitor its required CI
    checks after every push, report their result in the session, and fix failures or stuck jobs.
-6. A different agent or person reviews it with [skills/review-change](skills/review-change/SKILL.md).
-   The author resolves every finding. CI must be green. Then merge.
+6. Before any merge, a fresh-context agent that did not write the change reviews it
+   adversarially with [skills/review-change](skills/review-change/SKILL.md). There is one
+   review round. The author answers every finding, then, with CI green on the current head,
+   merges the pull request itself. This holds for every agent in every harness; the full rule
+   is in [docs/process/review.md](docs/process/review.md#one-round-then-merge).
 
 ## If you are a smaller model
 

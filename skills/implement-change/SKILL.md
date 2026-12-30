@@ -50,10 +50,17 @@ from the root of your nested agent worktree. Rules are in [AGENTS.md](../../AGEN
     After every push, follow [Monitor pull request CI](#monitor-pull-request-ci) until
     the current head has passed its CI and required checks. Do not hand off merely because CI
     has started or a temporary runner failure occurred.
-13. **Review.** A different agent or person runs [review-change](../review-change/SKILL.md).
-    Answer every row: fixed (with the commit) or not a defect (with the reason).
-14. **Close.** After merge and green CI: `scripts/tk close <id>`. An unfinished ticket stays
-    open with a note that says what is left.
+13. **Review, once.** Start a fresh-context agent that has not seen your conversation (a new
+    session or a subagent) and give it only the branch or pull request,
+    [review-change](../review-change/SKILL.md) and the worktree boundary (it works read-only,
+    in its own worktree or an exported copy). Answer every `DEFECT`, `UNTRACED` and
+    `VIOLATES` row and every other finding in the pull request: fixed (with the commit) or not
+    a defect (with the reason). Do not run a second review round.
+14. **Merge and close.** When every row is answered and CI on the current head is green,
+    merge it yourself (`gh pr merge <pr> --squash`), then `scripts/tk close <id>` in the next
+    change. Without GitHub access, follow the fallback in the rule. An unfinished ticket stays
+    open with a note that says what is left. The rule is
+    [one round, then merge](../../docs/process/review.md#one-round-then-merge).
 
 ## Monitor pull request CI
 
