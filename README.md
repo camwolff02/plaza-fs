@@ -22,16 +22,19 @@ Each file has a `.sha256` checksum beside it.
 
 - **Desktop app:** `.dmg` for macOS (Apple silicon), `.deb` or `.AppImage` for Linux. The macOS
   app is not signed yet: after you drag it to Applications, run
-  `xattr -dr com.apple.quarantine /Applications/Plaza.app` once, then open it.
+  `xattr -dr com.apple.quarantine /Applications/Plaza.app` once, then open it. Make an
+  AppImage executable before you run it: `chmod +x Plaza_*.AppImage`.
 - **Command line and daemon:** `plaza-<version>-<target>.tar.gz` holds `plaza` and `plazad`.
 
 ```
 tar -xzf plaza-<version>-<target>.tar.gz
 cd plaza-<version>-<target>
-./plazad init --name "My laptop"   # once: creates this device's keys
-./plazad run                       # start the node
-./plaza status                     # in another terminal
+export PLAZA_STATE=~/.local/share/plaza   # where the node keeps its keys and database
+./plazad init --name "My laptop"          # once: creates this device's keys
+./plazad run                              # start the node
 ```
+
+In another terminal, set the same `PLAZA_STATE`, then run `./plaza status`.
 
 ## What it does
 

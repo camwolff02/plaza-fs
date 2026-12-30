@@ -34,3 +34,14 @@ The workflow passes actionlint, builds on a dry-run dispatch, and the README use
 | REQ-PLT-002 | devenv shell -- actionlint | ok (an SC2251 finding fixed first: the /nix/store check could not fail) | this commit | author (low) |
 | REQ-PLT-002 | scripts/check --skip fmt --skip clippy --skip test --skip desktop (devenv) | all steps passed; trace 44 requirements, 0 problems | this commit | author (low) |
 NOT VERIFIED: REQ-PLT-002: the builds run only on GitHub runners; the PR's Release jobs are the first run.
+
+**2026-12-30T00:58:57Z**
+
+Review answers (fresh-context adversarial review, 1 round).
+## Decisions
+| Choice | Options | Reason | Req |
+| Check tauri.conf.json's version against the tag, not derive it | (a) check; (b) drop the version from tauri.conf.json and rely on tauri's Cargo.toml fallback | (a) is three lines and fails loudly; (b) depends on an unverified fallback | REQ-PLT-002 |
+| Leave tauri build without --locked | add -- --locked; leave | how tauri forwards cargo flags is not verified here; the CLI job keeps --locked | REQ-PLT-002 |
+## Evidence
+| REQ-PLT-002 | devenv -O packages:pkgs 'shellcheck actionlint' shell -- actionlint | ok, with shellcheck on the run blocks | 2nd review commit | author (low) |
+| REQ-PLT-002 | stubbed ldd and tauri.conf.json, run through the workflow's shell | ldd failure exit 1, /nix/store path exit 1, clean exit 0; tag v0.1.0 exit 0, v0.2.0 exit 1 | 2nd review commit | author (low) |

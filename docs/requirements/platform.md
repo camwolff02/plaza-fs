@@ -31,7 +31,7 @@
 
 ## REQ-PLT-002: Release binaries
 - Statement: A pushed version tag produces a draft release with the plaza and plazad binaries for Linux x86_64, Linux aarch64 and macOS arm64, the desktop app as .deb, .AppImage and .dmg, and a SHA-256 checksum for each file; the binaries report the tag's version.
-- Source: Project owner, 2026-12-29 (end users install from release binaries; CLI binaries plus desktop bundles).
+- Source: Project owner, 2026-12-29 (end users install from release binaries; CLI binaries plus desktop bundles). The targets, the formats, the checksums and the version check are design choices (ticket fdo-hsqu).
 - Durability: accepted
 - Verify: test
 - Status: implemented

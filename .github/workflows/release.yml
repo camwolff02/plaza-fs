@@ -54,7 +54,8 @@ jobs:
         run: |
           set -euo pipefail
           for bin in plaza plazad; do
-            if ldd "target/release/$bin" | grep /nix/store; then exit 1; fi
+            out="$(ldd "target/release/$bin")"
+            if grep /nix/store <<<"$out"; then exit 1; fi
           done
       - name: Package
         shell: bash
@@ -95,6 +96,13 @@ jobs:
       - name: Toolchain from rust-toolchain.toml
         run: rustup show active-toolchain || rustup toolchain install
       - run: npm --prefix apps/plaza-desktop ci --no-audit --no-fund
+      - name: Version matches the tag
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          set -euo pipefail
+          got="$(jq -r .version apps/plaza-desktop/src-tauri/tauri.conf.json)"
+          [ "$got" = "${GITHUB_REF_NAME#v}" ] || { echo "desktop app is $got, tag is $GITHUB_REF_NAME"; exit 1; }
       # verifies REQ-PLT-002
       - name: Bundle
         run: npm --prefix apps/plaza-desktop run tauri -- build --bundles ${{ matrix.bundles }}
@@ -116,7 +124,7 @@ jobs:
 
   publish:
     name: Draft release
-    if: startsWith(github.ref, 'refs/tags/')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     needs: [cli, desktop]
     runs-on: ubuntu-24.04
     permissions:
