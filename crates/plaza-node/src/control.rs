@@ -36,6 +36,7 @@ pub const TOKEN_FILE: &str = "control-token";
 pub const MAX_BODY: usize = 256 * 1024 * 1024;
 /// Browser origins of the desktop app that may call the API.
 pub const ALLOWED_ORIGINS: [&str; 2] = ["tauri://localhost", "http://tauri.localhost"];
+const DEV_ORIGIN: &str = "http://localhost:1420";
 
 /// A running Control API server.
 #[derive(Clone, Debug)]
@@ -335,10 +336,12 @@ fn host_allowed(headers: &HeaderMap, port: u16) -> bool {
 
 fn allowed_origin(headers: &HeaderMap) -> Option<HeaderValue> {
     let origin = headers.get(header::ORIGIN)?;
-    ALLOWED_ORIGINS
-        .iter()
-        .any(|o| origin.as_bytes() == o.as_bytes())
-        .then(|| origin.clone())
+    origin_allowed(origin.as_bytes(), cfg!(debug_assertions)).then(|| origin.clone())
+}
+
+fn origin_allowed(origin: &[u8], dev: bool) -> bool {
+    (dev && origin == DEV_ORIGIN.as_bytes())
+        || ALLOWED_ORIGINS.iter().any(|o| origin == o.as_bytes())
 }
 
 // REQ-API-002
@@ -856,6 +859,12 @@ mod tests {
             call(&f.app, pre("https://evil.example")).await.0,
             StatusCode::FORBIDDEN
         );
+        let dev = if cfg!(debug_assertions) {
+            StatusCode::NO_CONTENT
+        } else {
+            StatusCode::FORBIDDEN
+        };
+        assert_eq!(call(&f.app, pre(TAURI_DEV_URL)).await.0, dev);
         let r = req("GET", "/v1/system")
             .header(header::ORIGIN, "http://tauri.localhost")
             .body(Body::empty())
@@ -869,6 +878,26 @@ mod tests {
     }
 
     // verifies REQ-API-002, REQ-RMT-003
+
+    const TAURI_DEV_URL: &str = "http://localhost:1420";
+
+    // verifies REQ-API-002
+    #[test]
+    fn dev_origin_is_allowed_only_in_dev_builds() {
+        assert!(origin_allowed(TAURI_DEV_URL.as_bytes(), true));
+        assert!(!origin_allowed(TAURI_DEV_URL.as_bytes(), false));
+        for near in [
+            "http://localhost:1421",
+            "https://localhost:1420",
+            "http://127.0.0.1:1420",
+            "http://localhost:1420/",
+        ] {
+            assert!(!origin_allowed(near.as_bytes(), true), "{near}");
+        }
+        for o in ALLOWED_ORIGINS {
+            assert!(origin_allowed(o.as_bytes(), false), "{o}");
+        }
+    }
     #[tokio::test]
     async fn folder_content_and_share_endpoints() {
         let f = fixture().await;
