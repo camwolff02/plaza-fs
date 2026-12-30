@@ -77,7 +77,7 @@ agents operate a node ([control-v1](../spec/control-v1.md)).
 ## Operator
 
 A persona that a node's owner lists in its opt-in operator list. It may query, restart and
-update that node ([fleet-v1](../spec/fleet-v1.md)). The list is empty by default.
+update that node, and run any Control API call on it, which gives it full control ([fleet-v1](../spec/fleet-v1.md)). The list is empty by default.
 
 ## Release key
 

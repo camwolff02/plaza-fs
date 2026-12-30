@@ -51,7 +51,8 @@ requests of one session in order.
 [control-v1](control-v1.md). Telemetry events MUST NOT contain file content or keys.
 They MAY contain folder-relative paths, because the operator is trusted by the node's
 owner; a node SHOULD offer a setting that redacts paths. That setting applies to
-`StatusQuery` and `TelemetryQuery`; it does not limit `ControlCall`.
+`StatusQuery` and `TelemetryQuery`, and while it is set the node MUST refuse every
+`ControlCall` (`ok = false`), because control calls return paths unredacted.
 
 ### 3.1 Control calls
 
@@ -123,9 +124,13 @@ build that was never installed by an update has release number 0, its build defa
 
 A listed operator has full control of the node, the same as the holder of the local
 Control API token: through `ControlCall` it can read and write file content, add and
-remove folders, share and join folders, link devices and stop the node. That is the
-purpose of `ControlCall`, and it is why fleet administration stays off until the node's
-owner lists an operator. An operator still cannot install a binary that a release key did
-not sign, and cannot reach the WebDAV gateway. A node's owner revokes an operator by
+remove folders, share and join folders, link a device to the owner's persona (which gives
+that device every folder of the persona) and stop the node. A folder may be rooted at any
+path the daemon's operating-system user can write, except the node's state directory, so
+an operator can in practice write any such file. Treat a listed operator as a login as
+that user: through files outside Plaza it can change what the node runs, so the release-key
+check protects against an unlisted party, not against an operator. That is why fleet
+administration stays off until the node's owner lists an operator, and why setting
+`redact_paths` turns `ControlCall` off. An operator cannot reach the WebDAV gateway. A node's owner revokes an operator by
 removing it from `operators`. Fleet traffic is authenticated and encrypted by the
 transport like all Plaza traffic.

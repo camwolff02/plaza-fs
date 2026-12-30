@@ -711,8 +711,16 @@ mod tests {
     #[tokio::test]
     async fn local_only_commands_refuse_remote() {
         let device = DeviceId::new([7; 32]).to_string();
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("k");
         let cli = Cli::try_parse_from([
-            "plaza", "--remote", &device, "release", "keygen", "--out", "k",
+            "plaza",
+            "--remote",
+            &device,
+            "release",
+            "keygen",
+            "--out",
+            out.to_str().unwrap(),
         ])
         .unwrap();
         let err = run(cli).await.unwrap_err();

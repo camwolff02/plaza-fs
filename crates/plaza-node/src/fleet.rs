@@ -259,14 +259,17 @@ async fn handle<R: AsyncRead + Unpin>(
             Err(e) => (Err(e), None),
         },
         Some(Op::Control(call)) => {
-            let resp = match control_call(api, call).await {
-                Ok(reply) => v1::FleetResponse {
-                    id: req.id,
-                    ok: true,
-                    control: Some(reply),
-                    ..v1::FleetResponse::default()
-                },
+            let resp = match control_enabled(node) {
                 Err(e) => refusal(req.id, &e),
+                Ok(()) => match control_call(api, call).await {
+                    Ok(reply) => v1::FleetResponse {
+                        id: req.id,
+                        ok: true,
+                        control: Some(reply),
+                        ..v1::FleetResponse::default()
+                    },
+                    Err(e) => refusal(req.id, &e),
+                },
             };
             return (resp, None);
         }
@@ -306,6 +309,15 @@ fn max_control_body() -> usize {
 }
 
 // REQ-FLT-005
+fn control_enabled(node: &Node) -> Result<()> {
+    if node.config().fleet.redact_paths {
+        return Err(NodeError::BadRequest(
+            "control calls are off while fleet.redact_paths is set".into(),
+        ));
+    }
+    Ok(())
+}
+
 async fn control_call(api: &Loopback, call: v1::ControlCall) -> Result<v1::ControlReply> {
     let resp = api.call(control_request(call)?).await;
     let status = u32::from(resp.status().as_u16());
@@ -665,6 +677,21 @@ mod tests {
         .unwrap();
         let text = status(&node).await.unwrap().to_string();
         assert!(!text.contains("secret-place"), "{text}");
+    }
+
+    // verifies REQ-FLT-005
+    #[test]
+    fn redacted_nodes_refuse_control_calls() {
+        let dir = tempfile::tempdir().unwrap();
+        let open = Node::open(&dir.path().join("a"), NodeConfig::default_for("a")).unwrap();
+        assert!(control_enabled(&open).is_ok());
+        let mut cfg = NodeConfig::default_for("b");
+        cfg.fleet.redact_paths = true;
+        let redacted = Node::open(&dir.path().join("b"), cfg).unwrap();
+        assert!(matches!(
+            control_enabled(&redacted),
+            Err(NodeError::BadRequest(_))
+        ));
     }
 
     fn call(method: &str, path: &str, query: &str, body: &[u8]) -> v1::ControlCall {

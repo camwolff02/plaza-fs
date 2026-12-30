@@ -259,6 +259,12 @@ impl Node {
             ));
         }
         let root = canonical(path)?;
+        let state = canonical(self.state_dir())?;
+        if root.starts_with(&state) || state.starts_with(&root) {
+            return Err(NodeError::BadRequest(
+                "the path is inside, equal to or contains the node's state directory".into(),
+            ));
+        }
         let overlaps = self.runtimes().iter().any(|rt| {
             let other = rt.record().path;
             root.starts_with(&other) || other.starts_with(&root)
@@ -557,6 +563,25 @@ mod tests {
             );
         }
         assert!(!root.join("shared").exists(), "a refused path was created");
+        for near_state in [
+            state.path().to_path_buf(),
+            state.path().join("inside"),
+            state.path().parent().unwrap().to_path_buf(),
+        ] {
+            let refused = node
+                .create_folder(
+                    "State",
+                    &near_state,
+                    FolderKind::SendReceive,
+                    WriteMode::Open,
+                )
+                .await;
+            assert!(
+                matches!(refused, Err(NodeError::BadRequest(_))),
+                "{} accepted",
+                near_state.display()
+            );
+        }
         node.create_folder(
             "Next",
             &data.path().join("work2"),

@@ -54,3 +54,16 @@ plaza --remote <device> folders list, folders add, share and join work against a
 NOT VERIFIED: REQ-FLT-005: cluster test an_operator_runs_control_api_calls_on_remote_nodes_and_others_are_refused (status, folders list, folders add, share, join on a second node, /healthz refused, a non-operator refused) compiles (`cargo test -p plaza-testkit --no-run`), but the sandbox blocks socket binds: Net(Bind("Failed to create netmon monitor")). CI's cluster job runs it.
 NOT VERIFIED: REQ-FLT-004: the non-operator refusal over a real connection is in that same cluster test, not run for the same reason.
 The test step of the gate was skipped because plaza-net's 2 discovery tests fail in this sandbox with the same bind error.
+
+**2026-12-30T02:59:28Z**
+
+Review answers (fresh-context adversarial review, 1 round).
+## Decisions
+| Choice | Options | Reason | Req |
+| Refuse ControlCall while fleet.redact_paths is set | (a) refuse; (b) ignore redaction for operators | the owner has not agreed to let operators see redacted paths; (a) keeps the setting's promise, and the owner can loosen it | REQ-FLT-004, REQ-FLT-005 |
+| Refuse folder roots that are, contain or sit inside the node's state directory | refuse; allow | keeps config, keys and the release-key list out of reach of folder writes, for local and remote callers | REQ-FLT-005 |
+| State the trust model plainly: a listed operator equals a login as the daemon's OS user | soften; state plainly | the review showed the old claim (operators cannot install unsigned binaries) was false | REQ-FLT-005 |
+## Evidence
+| REQ-FLT-005 | cargo test --locked -p plaza-node --lib (devenv) | redacted_nodes_refuse_control_calls and the state-dir case pass; planted bugs (check removed) fail each | 3rd commit | author (low) |
+| REQ-FLT-005 | cargo test --locked --workspace --exclude plaza-testkit --exclude plaza-net; scripts/check --skip test --skip desktop | all ok | 3rd commit | author (low) |
+Not changed: N3 (outsider test accepts any error: the exact refusal text cannot be checked without running the cluster test here), N1, N2, N6, N7 (older or low impact), N8 (ADR-0016 update belongs with the owner's call on the trust model).
