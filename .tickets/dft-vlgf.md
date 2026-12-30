@@ -16,5 +16,5 @@ Owner goal (2026-12-29): "Plaza, and its features built on top, may be best thou
 
 ## Acceptance Criteria
 
-A cited research concept in docs/research/ maps each WebDAV core feature and extension to adopt, adapt or avoid for Plaza, answers questions 1 to 5, and lists justified follow-on tickets
+Child dft-w9a0 delivers the mapping. A cited research concept in docs/research/ maps each WebDAV core feature and extension to adopt, adapt or avoid for Plaza, answers questions 1 to 5, and lists justified follow-on tickets
 

@@ -1,7 +1,7 @@
 ---
 id: dft-n5pu
 status: open
-deps: [dft-abhx]
+deps: [dft-w9a0]
 links: []
 created: 2026-12-30T00:26:09Z
 type: research
@@ -23,4 +23,4 @@ A cited research concept gives the file layout, the persona-linkage rule, the Ra
 
 **2026-12-30T00:26:48Z**
 
-No requirement covers this yet; the research may propose fluid requirements. Run after the WebDAV mapping in parent dft-vlgf.
+No requirement covers this yet; the research may propose fluid requirements. It depends on dft-w9a0, the WebDAV mapping.

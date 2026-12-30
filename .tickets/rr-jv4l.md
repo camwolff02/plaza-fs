@@ -23,4 +23,4 @@ File Provider (macOS), Cloud Files API (Windows, cloud-filter crate), fuser with
 
 **2026-12-30T00:28:48Z**
 
-Project owner, 2026-12-29: virtual file support similar to Nextcloud's: a user on a device without much storage can browse and use files stored on a remote machine, through local caching or another mechanism. Scope this ticket to that outcome: placeholders that show every file, content fetched on open from any peer that has it (REQ-RMT-001), a bounded local cache with eviction, and pin (keep offline) per file or folder. Related: dft-8ulp (caching nodes), dft-vlgf (WebDAV mapping).
+Project owner, 2026-12-29: virtual file support similar to Nextcloud's: a user on a device without much storage can browse and use files stored on a remote machine, through local caching or another mechanism. Scope this ticket to that outcome: placeholders that show every file, content fetched on open (REQ-RMT-001) from any peer that has it (a scope choice; rr-1dj9 limits index relay today), a bounded local cache with eviction, and pin (keep offline) per file or folder. Related: dft-8ulp (caching nodes), dft-vlgf (WebDAV mapping).

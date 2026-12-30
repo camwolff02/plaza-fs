@@ -16,5 +16,5 @@ The default config sets relay = "default" (crates/plaza-node/src/config.rs Relay
 
 ## Acceptance Criteria
 
-ADR-0021, REQ-FLT-004, AGENTS.md, the README and the default config state the same relay default, and a test pins it
+ADR-0021, REQ-FLT-004, AGENTS.md, the README and the default config state the same relay default, and the existing config test pins the decided default
 
