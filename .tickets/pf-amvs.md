@@ -23,3 +23,7 @@ Invited collaborators form a development group with scoped grants, participant m
 **2026-12-18T05:25:03Z**
 
 Direction from cam, 2026-12-18: collaboration groups are invite-only among friends chosen for Plaza development - never open to the Plaza network at large. Vision: each collaborator runs multiple machines with one agent swarm per machine; agents collaborate in realtime over Plaza, flash dev-build updates (frontend and backend) to group installs as they iterate, and receive telemetry back over the same path. Dogfooding should rapidly improve Plaza.
+
+**2026-12-29T23:27:27Z**
+
+A first messaging system is tracked in dc-ib5b (iroh chat example, https://docs.iroh.computer/examples/chat).
