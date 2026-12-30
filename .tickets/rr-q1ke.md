@@ -17,3 +17,9 @@ Run a Plaza node on Android and give it the Plaza UI. Options to weigh first: Ta
 
 A Plaza node builds for aarch64-linux-android in CI, joins a folder with a desktop node in a test, and the app can add a folder and share it.
 
+
+## Notes
+
+**2026-12-30T00:11:15Z**
+
+Side-loadable mobile builds with the full desktop experience are tracked in fdo-bb26.

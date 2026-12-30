@@ -36,6 +36,7 @@ pub const TOKEN_FILE: &str = "control-token";
 pub const MAX_BODY: usize = 256 * 1024 * 1024;
 /// Browser origins of the desktop app that may call the API.
 pub const ALLOWED_ORIGINS: [&str; 2] = ["tauri://localhost", "http://tauri.localhost"];
+const DEV_ORIGIN: &str = "http://localhost:1420";
 
 /// A running Control API server.
 #[derive(Clone, Debug)]
@@ -335,10 +336,11 @@ fn host_allowed(headers: &HeaderMap, port: u16) -> bool {
 
 fn allowed_origin(headers: &HeaderMap) -> Option<HeaderValue> {
     let origin = headers.get(header::ORIGIN)?;
-    ALLOWED_ORIGINS
+    let dev = cfg!(debug_assertions) && origin.as_bytes() == DEV_ORIGIN.as_bytes();
+    (dev || ALLOWED_ORIGINS
         .iter()
-        .any(|o| origin.as_bytes() == o.as_bytes())
-        .then(|| origin.clone())
+        .any(|o| origin.as_bytes() == o.as_bytes()))
+    .then(|| origin.clone())
 }
 
 // REQ-API-002
@@ -854,6 +856,16 @@ mod tests {
         );
         assert_eq!(
             call(&f.app, pre("https://evil.example")).await.0,
+            StatusCode::FORBIDDEN
+        );
+        let dev = if cfg!(debug_assertions) {
+            StatusCode::NO_CONTENT
+        } else {
+            StatusCode::FORBIDDEN
+        };
+        assert_eq!(call(&f.app, pre(DEV_ORIGIN)).await.0, dev);
+        assert_eq!(
+            call(&f.app, pre("http://localhost:1421")).await.0,
             StatusCode::FORBIDDEN
         );
         let r = req("GET", "/v1/system")
