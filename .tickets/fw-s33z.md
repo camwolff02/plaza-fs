@@ -8,7 +8,6 @@ type: chore
 priority: 3
 assignee: Cameron Wolff
 tags: [ci, devenv]
-reqs: [REQ-PRJ-003]
 ---
 # Add shellcheck to devenv so CI's actionlint checks run blocks
 
@@ -18,3 +17,9 @@ actionlint checks workflow run: blocks only when shellcheck is on PATH. The deve
 
 devenv.nix provides shellcheck and CI's workflow lint reports shellcheck findings
 
+
+## Notes
+
+**2026-12-30T00:59:33Z**
+
+No requirement covers workflow linting; this is CI hygiene.
