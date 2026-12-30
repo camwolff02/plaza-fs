@@ -15,6 +15,24 @@ Plaza has two parts:
 Status: **MVP under active development.** It is not yet audited. Do not use it for data you
 cannot lose.
 
+## Install as a user
+
+Download a build from the [releases page](https://github.com/camwolff02/plaza-fs/releases).
+Each file has a `.sha256` checksum beside it.
+
+- **Desktop app:** `.dmg` for macOS (Apple silicon), `.deb` or `.AppImage` for Linux. The macOS
+  app is not signed yet: after you drag it to Applications, run
+  `xattr -dr com.apple.quarantine /Applications/Plaza.app` once, then open it.
+- **Command line and daemon:** `plaza-<version>-<target>.tar.gz` holds `plaza` and `plazad`.
+
+```
+tar -xzf plaza-<version>-<target>.tar.gz
+cd plaza-<version>-<target>
+./plazad init --name "My laptop"   # once: creates this device's keys
+./plazad run                       # start the node
+./plaza status                     # in another terminal
+```
+
 ## What it does
 
 | Feature | Where it is specified |

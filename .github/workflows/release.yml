@@ -1,0 +1,132 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Release builds. A pushed v* tag builds every artifact and opens a draft GitHub release;
+# a manual dispatch, or a PR that changes this file, builds the same artifacts and publishes nothing.
+# Release builds use rustup (rust-toolchain.toml) and Node 22, the devenv pins, outside the
+# Nix shell, so the binaries link against the runner's system libraries, not /nix/store.
+# REQ-PLT-002
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths: [.github/workflows/release.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  cli:
+    name: CLI (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
+          - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu }
+          - { os: macos-15, target: aarch64-apple-darwin }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Build
+        run: cargo build --release --locked -p plaza-cli
+      # verifies REQ-PLT-002
+      - name: Version matches the tag
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          set -euo pipefail
+          want="${GITHUB_REF_NAME#v}"
+          for bin in plaza plazad; do
+            got="$(target/release/$bin --version | awk '{print $2}')"
+            [ "$got" = "$want" ] || { echo "$bin is $got, tag is $want"; exit 1; }
+          done
+      - name: No Nix store paths in the binaries
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          for bin in plaza plazad; do
+            if ldd "target/release/$bin" | grep /nix/store; then exit 1; fi
+          done
+      - name: Package
+        shell: bash
+        run: |
+          set -euo pipefail
+          ver="$GITHUB_REF_NAME"
+          [ "$GITHUB_REF_TYPE" = tag ] || ver="dev-${GITHUB_SHA::7}"
+          name="plaza-${ver}-${{ matrix.target }}"
+          mkdir -p "dist/$name"
+          cp target/release/plaza target/release/plazad LICENSE README.md "dist/$name/"
+          tar -C dist -czf "dist/$name.tar.gz" "$name"
+          (cd dist && shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cli-${{ matrix.target }}
+          path: dist/*.tar.gz*
+          if-no-files-found: error
+
+  desktop:
+    name: Desktop (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, bundles: "deb,appimage" }
+          - { os: macos-15, bundles: dmg }
+    runs-on: ${{ matrix.os }}
+    env:
+      APPIMAGE_EXTRACT_AND_RUN: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Linux system libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev file
+      - name: Toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+      - run: npm --prefix apps/plaza-desktop ci --no-audit --no-fund
+      # verifies REQ-PLT-002
+      - name: Bundle
+        run: npm --prefix apps/plaza-desktop run tauri -- build --bundles ${{ matrix.bundles }}
+      - name: Checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          find apps/plaza-desktop/src-tauri/target/release/bundle \
+            \( -name '*.deb' -o -name '*.AppImage' -o -name '*.dmg' \) -exec cp {} dist/ \;
+          cd dist
+          for f in *; do shasum -a 256 "$f" > "$f.sha256"; done
+          ls -l
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.os }}
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    name: Draft release
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [cli, desktop]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --draft --verify-tag --generate-notes --title "Plaza $GITHUB_REF_NAME"
