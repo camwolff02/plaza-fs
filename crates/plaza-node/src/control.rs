@@ -19,6 +19,7 @@ use plaza_proto::ids::{DeviceId, FolderId, OpId, PersonaId};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::json;
+use tower::ServiceExt;
 
 use crate::api::{parse_grant_role, parse_kind, parse_mode};
 use crate::config::write_atomic;
@@ -37,6 +38,7 @@ pub const MAX_BODY: usize = 256 * 1024 * 1024;
 /// Browser origins of the desktop app that may call the API.
 pub const ALLOWED_ORIGINS: [&str; 2] = ["tauri://localhost", "http://tauri.localhost"];
 const DEV_ORIGIN: &str = "http://localhost:1420";
+const LOOPBACK_PORT: u16 = 0;
 
 /// A running Control API server.
 #[derive(Clone, Debug)]
@@ -45,6 +47,40 @@ pub struct ControlHandle {
     pub url: String,
     /// The bearer token.
     pub token: String,
+}
+
+/// The node's own Control API, called in process as its local client.
+#[derive(Clone, Debug)]
+pub(crate) struct Loopback {
+    app: Router,
+    token: String,
+}
+
+impl Loopback {
+    /// A router for `node` with a fresh token that only this value holds.
+    pub(crate) fn new(node: Node) -> Self {
+        let token = new_token();
+        Self {
+            app: router(node, &token, LOOPBACK_PORT),
+            token,
+        }
+    }
+
+    /// Runs `req` with the loopback Host and the token, through the same guard and
+    /// handlers as a request over HTTP.
+    pub(crate) async fn call(&self, mut req: Request) -> Response {
+        let h = req.headers_mut();
+        if let Ok(host) = HeaderValue::from_str(&format!("127.0.0.1:{LOOPBACK_PORT}")) {
+            h.insert(header::HOST, host);
+        }
+        if let Ok(auth) = HeaderValue::from_str(&format!("Bearer {}", self.token)) {
+            h.insert(header::AUTHORIZATION, auth);
+        }
+        match self.app.clone().oneshot(req).await {
+            Ok(resp) => resp,
+            Err(never) => match never {},
+        }
+    }
 }
 
 #[derive(Clone)]

@@ -111,3 +111,6 @@ leaves the machine and is never sent to peers. Binding only to loopback keeps ot
 hosts out; the token keeps out other local users and web pages, which cannot read the
 token file. The node MUST reject requests whose `Host` header is not a loopback
 address or `localhost`, which defends against DNS rebinding.
+A node that lists fleet operators also runs these requests for them, carried in a
+fleet-v1 `ControlCall` (fleet-v1 section 3.1). The token is not sent; the operator gets
+the same access as its holder.

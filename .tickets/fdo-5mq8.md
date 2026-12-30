@@ -1,6 +1,6 @@
 ---
 id: fdo-5mq8
-status: open
+status: in_progress
 deps: []
 links: []
 created: 2026-12-30T00:11:14Z
@@ -9,6 +9,7 @@ priority: 1
 assignee: Cameron Wolff
 parent: fdo-yx96
 tags: [fleet, cli, remote]
+reqs: [REQ-FLT-001, REQ-FLT-004, REQ-FLT-005]
 ---
 # Run any plaza command on a remote node through fleet
 

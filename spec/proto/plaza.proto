@@ -376,6 +376,7 @@ message FleetRequest {
     RestartCommand restart = 13;
     RescanCommand rescan = 14;
     UpdateChunk chunk = 15;
+    ControlCall control = 16;
   }
 }
 
@@ -402,9 +403,26 @@ message RescanCommand {
   bytes folder = 1;  // empty = all folders
 }
 
+// One Control API request, run by the node as its local client (fleet-v1 section 3.1).
+message ControlCall {
+  string method = 1;        // GET, POST, PUT, PATCH or DELETE
+  string path = 2;          // starts with "/v1/"
+  string query = 3;         // without the leading "?"; empty = none
+  string content_type = 4;  // empty = none
+  bytes body = 5;           // at most 31 MiB
+}
+
+// The Control API answer to a ControlCall.
+message ControlReply {
+  uint32 status = 1;        // HTTP status code
+  string content_type = 2;
+  bytes body = 3;
+}
+
 message FleetResponse {
   uint64 id = 1;
   bool ok = 2;
   string error = 3;
   bytes json = 4;  // UTF-8 JSON document described in fleet-v1 per request kind
+  ControlReply control = 5;  // the answer to a ControlCall; json is then empty
 }
