@@ -28,3 +28,10 @@
 - Durability: accepted
 - Verify: test, inspection
 - Status: implemented
+
+## REQ-FLT-005: Remote control of a node
+- Statement: An operator can perform every Control API operation on a node remotely over the Plaza network, and a device whose persona is not a listed operator cannot.
+- Source: Project owner, 2026-12-29 ("an agent on one machine must control a headless developer install on another", ticket fdo-5mq8).
+- Durability: accepted
+- Verify: test
+- Status: implemented

@@ -49,7 +49,7 @@ In another terminal, set the same `PLAZA_STATE`, then run `./plaza status`.
 | LAN discovery and optional global discovery servers | [spec/discovery-v1.md](spec/discovery-v1.md) |
 | Remote access through WebDAV, on-demand folders | [spec/control-v1.md](spec/control-v1.md) |
 | Local Control API for apps, the CLI and agents | [spec/control-v1.md](spec/control-v1.md) |
-| Operator fleet: status, telemetry, signed updates with rollback, opt-in only | [spec/fleet-v1.md](spec/fleet-v1.md) |
+| Operator fleet: status, telemetry, signed updates with rollback, remote Control API calls (full control), opt-in only | [spec/fleet-v1.md](spec/fleet-v1.md) |
 
 Plaza has no telemetry and no central server. It talks only to your peers and to the servers
 your config file names. The default config sets `relay = "default"`, which uses the public iroh

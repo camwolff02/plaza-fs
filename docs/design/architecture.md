@@ -192,6 +192,14 @@ operator persona ids in the node config, so it is explicit consent and not a bac
 - trigger a rescan or a restart;
 - offer an update: a `ReleaseManifest` signed by a release key the node pins, with a
   `release_number` higher than the installed one (anti-rollback), plus the binary.
+- run any Control API call under `/v1/` as a `ControlCall` (fleet-v1 section 3.1). The
+  node runs it in process through its own Control API router, as its local client, so
+  the remote call gets the same handlers, validation and errors as a local one
+  (REQ-FLT-005). `plaza --remote <device>` sends every `plaza` subcommand this way, so an
+  agent on one machine operates a headless node on another. A listed operator thus has
+  the same power over the node as its local token, which amounts to a login as the
+  daemon's operating-system user (fleet-v1 section 5). `fleet.redact_paths` turns control
+  calls off.
 
 `plazad run` is a small supervisor. It starts the daemon from `<state>/bin/current`. When
 the daemon stages a verified update, it exits with code 75. The supervisor then swaps

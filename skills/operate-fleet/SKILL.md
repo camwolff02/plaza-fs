@@ -7,7 +7,9 @@ description: Run a development cluster of Plaza nodes across machines as an agen
 
 Spec: [spec/fleet-v1.md](../../spec/fleet-v1.md). Why: [ADR-0016](../../docs/decisions/adr-0016-fleet-administration-and-signed-updates.md).
 The command names below are the planned surface. Exact flags are in `plaza --help` and
-`plaza <command> --help`; trust the help over this page.
+`plaza <command> --help`; trust the help over this page. The connection options
+`--operator` (or `PLAZA_OPERATOR`), `--addr`, `--relay` and `--lan` go before the
+subcommand, for `plaza fleet` and for `--remote`.
 
 Fleet control is off by default. A node answers an operator only if the node's owner put
 that operator in its own operator list (REQ-FLT-004). Never add yourself to a node you do
@@ -41,6 +43,15 @@ not own, and never turn on telemetry that the owner did not ask for.
     `rejected` carries a reason (bad signature, old number, wrong target). Fix it and
     sign a new number. Never reuse a number.
 11. **Restart if needed:** `plaza fleet restart <node>`.
+12. **Run any command on a node.** `plaza --remote <node> <command>` runs a normal `plaza`
+    subcommand on that node instead of a local one: `status`, `folders list`,
+    `folders add`, `share`, `join`, `ls`, `cat`, `put` and the rest (REQ-FLT-005). Put the
+    connection options before the subcommand:
+    `plaza --remote <node> --operator <dir> --addr <ip:port> folders list`. Paths in
+    `folders add` and `join` are paths on the remote node, so give them absolute. A body
+    or an answer larger than 31 MiB does not fit one call. `release`, `operator` and
+    `fleet` run on this machine and refuse `--remote`. An operator has the same control
+    as the node's own user, so list one only on nodes you own.
 
 ## Done looks like
 

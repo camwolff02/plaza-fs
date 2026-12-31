@@ -5,6 +5,9 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use axum::body::Body;
+use axum::extract::Request;
+use axum::http::{Method, header};
 use plaza_net::{ALPN_FLEET, Connection, Net, RecvStream, SendStream};
 use plaza_proto::frame::{MAX_FRAME_LEN, read_msg, write_msg};
 use plaza_proto::identity::{issue_device_cert, verify_device_cert};
@@ -15,6 +18,7 @@ use serde_json::{Value, json};
 use tokio::io::AsyncRead;
 use tokio::sync::mpsc;
 
+use crate::control::Loopback;
 use crate::error::{NodeError, Result};
 use crate::node::{Node, now};
 use crate::telemetry::Event;
@@ -33,6 +37,17 @@ const REDACTED_FIELDS: [&str; 2] = ["path", "copy"];
 const REDACTED: &str = "redacted";
 const UPDATE_CHUNK: u32 = 4 * 1024 * 1024;
 const _: () = assert!(UPDATE_CHUNK < MAX_FRAME_LEN);
+/// The largest body of a control call or of its answer, so that either fits in one frame.
+pub const MAX_CONTROL_BODY: u32 = 31 * 1024 * 1024;
+const _: () = assert!(MAX_CONTROL_BODY < MAX_FRAME_LEN);
+const CONTROL_PREFIX: &str = "/v1/";
+const CONTROL_METHODS: [Method; 5] = [
+    Method::GET,
+    Method::POST,
+    Method::PUT,
+    Method::PATCH,
+    Method::DELETE,
+];
 
 /// The keys an operator tool dials nodes with.
 #[derive(Clone, Debug)]
@@ -114,6 +129,24 @@ impl FleetClient {
     /// (fleet-v1 section 4). Fails when the node refuses the operator, answers
     /// `ok = false`, or a step times out.
     pub async fn call(&mut self, op: Op) -> Result<Value> {
+        let resp = self.exchange(op).await?;
+        Ok(serde_json::from_slice(&resp.json)?)
+    }
+
+    /// Runs one Control API request on the node and returns its answer, error statuses
+    /// included (fleet-v1 section 3.1).
+    ///
+    /// Fails when the node refuses the operator or the call, such as a body larger than
+    /// [`MAX_CONTROL_BODY`], or a step times out.
+    // REQ-FLT-005
+    pub async fn control(&mut self, call: v1::ControlCall) -> Result<v1::ControlReply> {
+        self.exchange(Op::Control(call))
+            .await?
+            .control
+            .ok_or_else(|| NodeError::BadRequest("the node sent no control answer".into()))
+    }
+
+    async fn exchange(&mut self, op: Op) -> Result<v1::FleetResponse> {
         let id = self.next_id;
         self.next_id = self.next_id.saturating_add(1);
         let (op, binary) = match op {
@@ -125,7 +158,8 @@ impl FleetClient {
             | Op::Telemetry(_)
             | Op::Restart(_)
             | Op::Rescan(_)
-            | Op::Chunk(_)) => (other, None),
+            | Op::Chunk(_)
+            | Op::Control(_)) => (other, None),
         };
         let req = v1::FleetRequest { id, op: Some(op) };
         timed(write_msg(&mut self.send, &req)).await?;
@@ -143,7 +177,7 @@ impl FleetClient {
         if !resp.ok {
             return Err(NodeError::Conflict(resp.error));
         }
-        Ok(serde_json::from_slice(&resp.json)?)
+        Ok(resp)
     }
 
     /// Closes the session.
@@ -154,7 +188,7 @@ impl FleetClient {
 
 /// Serves one accepted fleet connection, refusing it unless fleet is on and the peer
 /// presents a certificate from a listed operator.
-// REQ-FLT-001, REQ-FLT-004
+// REQ-FLT-001, REQ-FLT-004, REQ-FLT-005
 pub(crate) async fn serve(node: Node, conn: Connection) {
     let cfg = node.config();
     if !cfg.fleet_enabled() {
@@ -178,12 +212,13 @@ pub(crate) async fn serve(node: Node, conn: Connection) {
         conn.close("not an operator of this node");
         return;
     }
+    let api = Loopback::new(node.clone());
     loop {
         let req: v1::FleetRequest = match read_msg(&mut recv).await {
             Ok(Some(r)) => r,
             Ok(None) | Err(_) => break,
         };
-        let (resp, exit) = handle(&node, req, &mut recv).await;
+        let (resp, exit) = handle(&node, &api, req, &mut recv).await;
         if write_msg(&mut send, &resp).await.is_err() {
             break;
         }
@@ -210,6 +245,7 @@ fn operator_allowed(cert: &v1::Signed, remote: DeviceId, operators: &[PersonaId]
 
 async fn handle<R: AsyncRead + Unpin>(
     node: &Node,
+    api: &Loopback,
     req: v1::FleetRequest,
     recv: &mut R,
 ) -> (v1::FleetResponse, Option<i32>) {
@@ -222,6 +258,21 @@ async fn handle<R: AsyncRead + Unpin>(
             Ok(v) => (Ok(v), Some(EXIT_UPDATE)),
             Err(e) => (Err(e), None),
         },
+        Some(Op::Control(call)) => {
+            let resp = match control_enabled(node) {
+                Err(e) => refusal(req.id, &e),
+                Ok(()) => match control_call(api, call).await {
+                    Ok(reply) => v1::FleetResponse {
+                        id: req.id,
+                        ok: true,
+                        control: Some(reply),
+                        ..v1::FleetResponse::default()
+                    },
+                    Err(e) => refusal(req.id, &e),
+                },
+            };
+            return (resp, None);
+        }
         Some(Op::Chunk(_)) => (
             Err(NodeError::BadRequest(
                 "update chunk without an offer".into(),
@@ -237,17 +288,90 @@ async fn handle<R: AsyncRead + Unpin>(
         Ok(json) => v1::FleetResponse {
             id: req.id,
             ok: true,
-            error: String::new(),
             json,
+            ..v1::FleetResponse::default()
         },
-        Err(e) => v1::FleetResponse {
-            id: req.id,
-            ok: false,
-            error: e.to_string(),
-            json: Vec::new(),
-        },
+        Err(e) => refusal(req.id, &e),
     };
     (resp, exit)
+}
+
+fn refusal(id: u64, e: &NodeError) -> v1::FleetResponse {
+    v1::FleetResponse {
+        id,
+        error: e.to_string(),
+        ..v1::FleetResponse::default()
+    }
+}
+
+fn max_control_body() -> usize {
+    usize::try_from(MAX_CONTROL_BODY).unwrap_or(usize::MAX)
+}
+
+// REQ-FLT-005
+fn control_enabled(node: &Node) -> Result<()> {
+    if node.config().fleet.redact_paths {
+        return Err(NodeError::BadRequest(
+            "control calls are off while fleet.redact_paths is set".into(),
+        ));
+    }
+    Ok(())
+}
+
+async fn control_call(api: &Loopback, call: v1::ControlCall) -> Result<v1::ControlReply> {
+    let resp = api.call(control_request(call)?).await;
+    let status = u32::from(resp.status().as_u16());
+    let content_type = resp
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_owned();
+    let body = axum::body::to_bytes(resp.into_body(), max_control_body())
+        .await
+        .map_err(|e| NodeError::Conflict(format!("control answer: {e}")))?;
+    Ok(v1::ControlReply {
+        status,
+        content_type,
+        body: body.to_vec(),
+    })
+}
+
+// REQ-FLT-005
+fn control_request(call: v1::ControlCall) -> Result<Request> {
+    let method = Method::from_bytes(call.method.as_bytes())
+        .ok()
+        .filter(|m| CONTROL_METHODS.contains(m))
+        .ok_or_else(|| NodeError::BadRequest(format!("method {:?} is not allowed", call.method)))?;
+    if !control_path_allowed(&call.path, &call.query) {
+        return Err(NodeError::BadRequest(format!(
+            "only Control API paths under {CONTROL_PREFIX} are allowed, not {:?}",
+            call.path
+        )));
+    }
+    if call.body.len() > max_control_body() {
+        return Err(NodeError::BadRequest(
+            "the body is larger than a control call carries".into(),
+        ));
+    }
+    let uri = if call.query.is_empty() {
+        call.path
+    } else {
+        format!("{}?{}", call.path, call.query)
+    };
+    let mut builder = Request::builder().method(method).uri(uri);
+    if !call.content_type.is_empty() {
+        builder = builder.header(header::CONTENT_TYPE, call.content_type);
+    }
+    builder
+        .body(Body::from(call.body))
+        .map_err(|e| NodeError::BadRequest(format!("control call: {e}")))
+}
+
+fn control_path_allowed(path: &str, query: &str) -> bool {
+    path.starts_with(CONTROL_PREFIX)
+        && !path.split('/').any(|s| s == "." || s == "..")
+        && ![path, query].iter().any(|t| t.contains(['?', '#']))
 }
 
 // REQ-FLT-001, REQ-FLT-003
@@ -553,6 +677,85 @@ mod tests {
         .unwrap();
         let text = status(&node).await.unwrap().to_string();
         assert!(!text.contains("secret-place"), "{text}");
+    }
+
+    // verifies REQ-FLT-005
+    #[test]
+    fn redacted_nodes_refuse_control_calls() {
+        let dir = tempfile::tempdir().unwrap();
+        let open = Node::open(&dir.path().join("a"), NodeConfig::default_for("a")).unwrap();
+        assert!(control_enabled(&open).is_ok());
+        let mut cfg = NodeConfig::default_for("b");
+        cfg.fleet.redact_paths = true;
+        let redacted = Node::open(&dir.path().join("b"), cfg).unwrap();
+        assert!(matches!(
+            control_enabled(&redacted),
+            Err(NodeError::BadRequest(_))
+        ));
+    }
+
+    fn call(method: &str, path: &str, query: &str, body: &[u8]) -> v1::ControlCall {
+        v1::ControlCall {
+            method: method.into(),
+            path: path.into(),
+            query: query.into(),
+            content_type: String::new(),
+            body: body.to_vec(),
+        }
+    }
+
+    // verifies REQ-FLT-005
+    #[test]
+    fn control_calls_reach_only_the_v1_api() {
+        assert!(control_path_allowed("/v1/system", ""));
+        assert!(control_path_allowed("/v1/folders/f/files", "path=a%20b"));
+        for (path, query) in [
+            ("/healthz", ""),
+            ("/dav/f/a.txt", ""),
+            ("/v1", ""),
+            ("v1/system", ""),
+            ("/v1/../dav/f", ""),
+            ("/v1/./system", ""),
+            ("/v1/system?x=1", ""),
+            ("/v1/system", "a#b"),
+        ] {
+            assert!(!control_path_allowed(path, query), "{path} {query}");
+        }
+    }
+
+    // verifies REQ-FLT-005
+    #[test]
+    fn a_control_call_maps_to_one_request() {
+        let mut post = call("POST", "/v1/folders", "a=1", b"{}");
+        post.content_type = "application/json".into();
+        let req = control_request(post).unwrap();
+        assert_eq!(req.method(), Method::POST);
+        assert_eq!(req.uri(), "/v1/folders?a=1");
+        assert_eq!(req.headers()[header::CONTENT_TYPE], "application/json");
+        assert!(control_request(call("OPTIONS", "/v1/system", "", b"")).is_err());
+        assert!(control_request(call("GET", "/dav/f/a.txt", "", b"")).is_err());
+        let big = vec![0; max_control_body() + 1];
+        assert!(control_request(call("PUT", "/v1/folders/f/content", "", &big)).is_err());
+    }
+
+    // verifies REQ-FLT-005
+    #[tokio::test]
+    async fn a_control_call_runs_the_local_handlers() {
+        let dir = tempfile::tempdir().unwrap();
+        let node = Node::open(dir.path(), NodeConfig::default_for("a")).unwrap();
+        let api = Loopback::new(node.clone());
+        let ok = control_call(&api, call("GET", "/v1/system", "", b""))
+            .await
+            .unwrap();
+        assert_eq!(ok.status, 200);
+        let system: Value = serde_json::from_slice(&ok.body).unwrap();
+        assert_eq!(system["device_id"], node.device_id().to_string());
+        let bad = control_call(&api, call("GET", "/v1/folders/not-an-id", "", b""))
+            .await
+            .unwrap();
+        assert_eq!(bad.status, 400);
+        let error: Value = serde_json::from_slice(&bad.body).unwrap();
+        assert_eq!(error["error"], "bad_request");
     }
 
     #[test]

@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Plaza Fleet Administration, version 1
 
-Status: draft for the 0.1 release. Serves REQ-FLT-001 to REQ-FLT-004.
+Status: draft for the 0.1 release. Serves REQ-FLT-001 to REQ-FLT-005.
 
 Fleet administration lets an operator inspect, restart and update many Plaza nodes
 over the Plaza network, with no central server. It exists so that developers, and the
@@ -33,7 +33,8 @@ otherwise close the connection:
 2. its persona is listed in `operators`.
 
 After that, the operator sends `FleetRequest` messages and the node answers each with a
-`FleetResponse` carrying the same `id`, using the same framing.
+`FleetResponse` carrying the same `id`, using the same framing. The node handles the
+requests of one session in order.
 
 ## 3. Requests
 
@@ -44,11 +45,35 @@ After that, the operator sends `FleetRequest` messages and the node answers each
 | `RescanCommand` | rescans `folder`, or all folders | `{}` |
 | `RestartCommand` | the daemon exits with code 76 after answering; the supervisor restarts it | `{}` |
 | `UpdateOffer` | see section 4 | `{"staged": true, "release_number": n}` |
+| `ControlCall` | see section 3.1 | empty; the answer is in `control` |
 
 `FolderSummary`, `DeviceSummary` and `Event` are the objects of
 [control-v1](control-v1.md). Telemetry events MUST NOT contain file content or keys.
 They MAY contain folder-relative paths, because the operator is trusted by the node's
-owner; a node SHOULD offer a setting that redacts paths.
+owner; a node SHOULD offer a setting that redacts paths. That setting applies to
+`StatusQuery` and `TelemetryQuery`, and while it is set the node MUST refuse every
+`ControlCall` (`ok = false`), because control calls return paths unredacted.
+
+### 3.1 Control calls
+
+A `ControlCall` carries one Control API request ([control-v1](control-v1.md)), so an
+operator can do on the node everything its local client can do (REQ-FLT-005). Its fields
+are `method`, `path`, `query` (the query string without the leading `?`, empty for none),
+`content_type` (empty for none) and `body`. The node MUST answer `ok = false`, without
+executing anything, unless all of these hold:
+
+1. `method` is `GET`, `POST`, `PUT`, `PATCH` or `DELETE`;
+2. `path` starts with `/v1/`, has no `.` or `..` segment, and neither `path` nor `query`
+   contains `?` or `#`, so the WebDAV gateway and `/healthz` are not reachable;
+3. `body` is at most 31 MiB.
+
+Otherwise the node executes the request in process against its own Control API, as a
+request from the local client that holds the bearer token. The same handlers, validation,
+limits and errors apply as to a local call. The answer has `ok = true`, an empty `json`,
+and `control` holding the HTTP `status`, the `content_type` and the `body` of the Control
+API answer, error answers of control-v1 included. The node answers `ok = false` instead
+when that body is larger than 31 MiB, so that every answer fits in one frame. A long poll
+such as `GET /v1/events` with a `timeout` delays the later requests of the session.
 
 ## 4. Updates
 
@@ -97,7 +122,15 @@ build that was never installed by an update has release number 0, its build defa
 
 ## 5. Security considerations
 
-An operator can read status and paths and can restart a node, but cannot read file
-content through fleet requests and cannot install a binary that a release key did not
-sign. A node's owner revokes an operator by removing it from `operators`. Fleet
-traffic is authenticated and encrypted by the transport like all Plaza traffic.
+A listed operator has full control of the node, the same as the holder of the local
+Control API token: through `ControlCall` it can read and write file content, add and
+remove folders, share and join folders, link a device to the owner's persona (which gives
+that device every folder of the persona) and stop the node. A folder may be rooted at any
+path the daemon's operating-system user can write, except the node's state directory, so
+an operator can in practice write any such file. Treat a listed operator as a login as
+that user: through files outside Plaza it can change what the node runs, so the release-key
+check protects against an unlisted party, not against an operator. That is why fleet
+administration stays off until the node's owner lists an operator, and why setting
+`redact_paths` turns `ControlCall` off. An operator cannot reach the WebDAV gateway. A node's owner revokes an operator by
+removing it from `operators`. Fleet traffic is authenticated and encrypted by the
+transport like all Plaza traffic.
