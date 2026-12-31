@@ -8,7 +8,9 @@ for how to work here: tickets, requirements, the gate and reviews.
 2. Make a topic branch. Never commit to `main`.
 3. Change the spec first when the wire changes, then code, then tests. Cite requirement IDs.
 4. Run `scripts/check` (or `scripts/check --full`) and put its output in the pull request.
-5. Someone other than the author reviews it ([skills/review-change](skills/review-change/SKILL.md)).
+5. A fresh-context agent that is not the author reviews it once, adversarially
+   ([skills/review-change](skills/review-change/SKILL.md)). Answer every finding; when CI
+   is green, an agent or maintainer with write access merges it ([one round, then merge](docs/process/review.md#one-round-then-merge)).
 
 Step-by-step procedures are in [skills/](skills/README.md). Setup is in
 [docs/development-environment.md](docs/development-environment.md).

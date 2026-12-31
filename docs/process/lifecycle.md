@@ -76,12 +76,13 @@ grade by one step at most.
   retains the primary checkout; see [development environment](../development-environment.md).
 - One topic branch and one pull request per ticket. Never commit to `main`.
 - The author runs `scripts/check --full` or explains which tier could not run.
-- A reviewer who is not the author runs [review-change](../../skills/review-change/SKILL.md).
-  The author resolves every finding or answers it in the pull request.
+- A fresh-context agent that is not the author runs one adversarial round of
+  [review-change](../../skills/review-change/SKILL.md). The author answers every finding in
+  the pull request ([one round, then merge](review.md#one-round-then-merge)).
 - The author monitors CI for the current PR head after each push, reports results in the
   session, and handles failures and stalled jobs as described in
   [implement-change](../../skills/implement-change/SKILL.md#monitor-pull-request-ci).
-- Merge when review is complete and CI is green.
+- When every finding is answered and CI is green on the current head, the author agent merges.
 
 ## The goal: Plaza built on Plaza
 
